@@ -1,0 +1,5 @@
+# gateway (WF2) -> alignment_node
+string decision       # VALIDER | REJETER | ANNULER
+---
+bool accepted
+string message

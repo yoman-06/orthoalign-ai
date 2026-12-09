@@ -1,0 +1,5 @@
+# alignment_node -> digital twin: replay the plan in simulation
+Plan6D plan
+---
+bool ok
+string message

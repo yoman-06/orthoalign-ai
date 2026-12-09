@@ -1,0 +1,49 @@
+cam_top:
+  ros__parameters:
+    device_index: 0
+    image_topic: /ortho/cam_top/image
+    frame_id: cam_top
+    width: 640
+    height: 480
+    fps: 15.0
+cam_side:
+  ros__parameters:
+    device_index: 1
+    image_topic: /ortho/cam_side/image
+    frame_id: cam_side
+    width: 640
+    height: 480
+    fps: 15.0
+perception_node:
+  ros__parameters:
+    sync_slop_s: 0.1
+    require_both_views: true
+alignment_node:
+  ros__parameters:
+    tolerance_px: 5.0
+    tolerance_deg: 3.0
+    calib_scale: [0.001, 0.001, 0.001, 1.0, 1.0, 1.0]   # PROVISIONAL (S02 calibration): sign + px->m
+    kp: 0.5
+    step_max_trans_m: 0.002
+    step_max_rot_rad: 0.05
+    limit_trans_m: 0.02
+    limit_rot_rad: 0.2
+    obs_max_age_s: 1.0
+    settle_time_s: 0.5
+    decision_timeout_s: 300.0
+    require_sim_check: false    # true once the twin serves /sim/check_plan
+panel_node:
+  ros__parameters:
+    port: /dev/esp32_panel
+    baud: 115200
+    mock: true                  # false with the real panel ESP32
+    hb_timeout_s: 3.0
+    stop_on_link_loss: true
+esp32_bridge_node:
+  ros__parameters:
+    port: /dev/esp32_hexapod
+    baud: 115200
+    mock: true                  # false with the real hexapod ESP32
+    auto_enable: false          # true once servos are validated
+    link_timeout_s: 1.5
+    ack_timeout_s: 1.0
