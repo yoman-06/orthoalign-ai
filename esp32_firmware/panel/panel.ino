@@ -11,7 +11,7 @@ const unsigned long DEBOUNCE_MS = 30, BLINK_MS = 500;
 
 int ledMode[3] = {0, 0, 0};              // 0 off, 1 on, 2 blink
 bool stable[3] = {false, false, false}, raw[3] = {false, false, false};
-unsigned long tChange[3] = {0, 0, 0}, tHb = 0;
+unsigned long tChange[] = {0, 0, 0}, tHb = 0;
 String buf;
 
 void handle(String l) {

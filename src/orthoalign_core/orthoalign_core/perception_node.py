@@ -34,6 +34,8 @@ class PerceptionNode(Node):
         self.sync.registerCallback(self.on_pair)
 
     def on_pair(self, top: Image, side: Image):
+        if top is None or side is None:
+            return
         res = {}
         for view, msg, pub in (('top', top, self.pub_mask_top), ('side', side, self.pub_mask_side)):
             bgr = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
