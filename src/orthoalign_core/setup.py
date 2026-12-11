@@ -29,6 +29,7 @@ setup(
             'esp32_bridge_node = orthoalign_core.esp32_bridge_node:main',
             'sim_bridge_node = orthoalign_core.sim_bridge_node:main',
             'gateway = orthoalign_core.gateway:main',
+            'mock_bridge_node = orthoalign_core.mock_bridge_node:main',
         ],
     },
 )

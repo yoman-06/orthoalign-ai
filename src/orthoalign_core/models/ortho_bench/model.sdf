@@ -1,0 +1,76 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <model name="ortho_bench">
+    <!-- On enlève <static>true</static> pour que la physique s'applique -->
+
+    <!-- Base fixe (gris) -->
+    <link name="base_link">
+      <pose>0 0 0.1 0 0 0</pose>
+      <inertial>
+        <mass>10.0</mass>
+        <inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia>
+      </inertial>
+      <collision name="collision">
+        <geometry><box><size>0.3 0.15 0.1</size></box></geometry>
+      </collision>
+      <visual name="visual">
+        <geometry><box><size>0.3 0.15 0.1</size></box></geometry>
+        <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.7 0.7 0.7 1</diffuse></material>
+      </visual>
+    </link>
+
+    <!-- Fixer la base au monde (empêche la gravité de la faire tomber) -->
+    <joint name="base_to_world" type="fixed">
+      <parent>world</parent>
+      <child>base_link</child>
+    </joint>
+
+    <!-- Pièce mobile (bleue) -->
+    <link name="distal_link">
+      <pose>0.2 0 0.1 0 0 0</pose>
+      <inertial>
+        <mass>0.5</mass> <!-- Masse légère pour bouger facilement -->
+        <inertia><ixx>0.005</ixx><iyy>0.005</iyy><izz>0.005</izz></inertia>
+      </inertial>
+      <collision name="collision">
+        <geometry><box><size>0.15 0.1 0.1</size></box></geometry>
+      </collision>
+      <visual name="visual">
+        <geometry><box><size>0.15 0.1 0.1</size></box></geometry>
+        <material><ambient>0.3 0.5 0.8 1</ambient><diffuse>0.4 0.6 0.9 1</diffuse></material>
+      </visual>
+    </link>
+
+    <!-- Joint prismatique (translation en Y) -->
+    <joint name="sway_joint" type="prismatic">
+      <parent>base_link</parent>
+      <child>distal_link</child>
+      <axis>
+        <xyz>1 0 0</xyz>
+        <limit>
+          <lower>-0.05</lower>
+          <upper>0.05</upper>
+          <effort>100</effort>
+          <velocity>1.0</velocity>
+        </limit>
+      </axis>
+    </joint>
+
+    <!-- Plugin de contrôle de VITESSE (plus fiable que position) -->
+    <plugin filename="gz-sim-joint-velocity-controller-system"
+            name="gz::sim::systems::JointVelocityController">
+      <joint_name>sway_joint</joint_name>
+      <topic>/model/ortho_bench/joint/sway_joint/cmd_vel</topic>
+      <p_gain>100.0</p_gain>
+      <i_gain>10.0</i_gain>
+      <d_gain>1.0</d_gain>
+    </plugin>
+
+    <!-- Plugin pour publier l'état du joint -->
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>/joint_states</topic>
+      <joint_name>sway_joint</joint_name>
+    </plugin>
+  </model>
+</sdf>
