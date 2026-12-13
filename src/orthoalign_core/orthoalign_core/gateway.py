@@ -1,7 +1,7 @@
 import rclpy
 from rclpy.node import Node
 from rclpy.action import ActionClient
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic import BaseModel
 import uvicorn
 import threading
@@ -15,11 +15,16 @@ from orthoalign_interfaces.srv import Decision
 from orthoalign_interfaces.msg import Pose6D, OrthoError
 from std_msgs.msg import String
 
-# --- Configuration des Webhooks (À CHANGER PLUS TARD) ---
-WEBHOOK_WF1 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
-WEBHOOK_WF2 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
-WEBHOOK_WF3 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
-WEBHOOK_WF4 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
+# --- Configuration des Webhooks (F-Automation, staging) ---
+# Surchargeable sans toucher au code :
+#   ros2 run orthoalign_core gateway --ros-args -p webhook_wf1:=https://...
+# WF2 existe en deux exemplaires : "from backend" (plan en attente, pousse par
+# ce gateway) et "from digital twin" (decision humaine, declenchee depuis l'UI).
+WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/"
+WEBHOOK_WF2 = "https://stg-orch-api.abafusion.ai/webhook/webhook-lcnpchr5pbm6k3akhuziuqc1/"
+WEBHOOK_WF2_TWIN = "https://stg-orch-api.abafusion.ai/webhook/webhook-d6pf70a8pununhvrfcwbyacg/"
+WEBHOOK_WF3 = "https://stg-orch-api.abafusion.ai/webhook/webhook-bomt6fd6imeng1z5itwkj7gf/wf"
+WEBHOOK_WF4 = "https://stg-orch-api.abafusion.ai/webhook/webhook-sg1dk7jh6m0nqb9pdcmag3zi/"
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -41,7 +46,18 @@ class GatewayNode(Node):
         # Publishers pour le Digital Twin (Web)
         self.pub_wf_session = self.create_publisher(String, '/ortho/workflow_session', 10)
         self.pub_wf_frames = self.create_publisher(String, '/ortho/workflow_frames', 10)
+        # Reponses de F-Automation : le reste du systeme ROS peut s'y abonner.
+        self.pub_workflow_response = self.create_publisher(String, '/ortho/workflow_response', 10)
+        self.last_webhook_response = None
         
+        # Webhooks : valeurs par defaut ci-dessus, surchargeables en parametres ROS.
+        self.wf1_url = self.declare_parameter('webhook_wf1', WEBHOOK_WF1).value
+        self.wf2_url = self.declare_parameter('webhook_wf2', WEBHOOK_WF2).value
+        self.wf2_twin_url = self.declare_parameter('webhook_wf2_twin', WEBHOOK_WF2_TWIN).value
+        self.wf3_url = self.declare_parameter('webhook_wf3', WEBHOOK_WF3).value
+        self.wf4_url = self.declare_parameter('webhook_wf4', WEBHOOK_WF4).value
+        self.webhook_timeout_s = self.declare_parameter('webhook_timeout_s', 4.0).value
+
         self.session_id = None
         self.plan_id = "PLAN-001"
         self.current_pose = {"x": 0, "y": 0, "z": 0, "roll": 0, "pitch": 0, "yaw": 0}
@@ -55,18 +71,47 @@ class GatewayNode(Node):
         self.create_subscription(Image, '/ortho/cam_top/image', self.on_image, 10) # Pour compter les frames
         self.create_subscription(OrthoError, '/ortho/error', self.on_perception_error, 10) # Pour les erreurs
 
+    def on_webhook_response(self, source, payload):
+        """Une reponse de workflow arrive : on la publie pour le reste du systeme."""
+        msg = {"source": source, "payload": payload, "timestamp": now_iso()}
+        self.last_webhook_response = msg
+        self.pub_workflow_response.publish(String(data=json.dumps(msg)))
+        self.get_logger().info(f'Reponse workflow [{source}] : {json.dumps(payload)[:240]}')
+
     def send_webhook(self, url, payload):
-        try:
-            threading.Thread(target=requests.post, args=(url,), kwargs={"json": payload, "timeout": 2.0}, daemon=True).start()
-        except Exception as e:
-            self.get_logger().error(f'Erreur webhook: {e}')
+        """Envoi non bloquant, mais une erreur HTTP doit se voir dans les logs."""
+        if not url:
+            return
+        event = payload.get('event_type', '?')
+
+        def post():
+            try:
+                r = requests.post(url, json=payload, timeout=self.webhook_timeout_s)
+            except requests.RequestException as e:
+                self.get_logger().error(f'Webhook {event} injoignable: {e}')
+                return
+            if r.status_code >= 400:
+                # Un webhook non enregistre repond 404 : sans ce log, il disparait.
+                self.get_logger().error(
+                    f'Webhook {event} -> HTTP {r.status_code} : {r.text[:160]}')
+                return
+            self.get_logger().debug(f'Webhook {event} -> HTTP {r.status_code}')
+            # F-Automation peut repondre dans le corps de la requete (session id,
+            # accuse, decision...) : cette reponse doit remonter dans ROS.
+            if r.content:
+                try:
+                    self.on_webhook_response(f'reply:{event}', r.json())
+                except ValueError:
+                    self.on_webhook_response(f'reply:{event}', {'raw': r.text[:400]})
+
+        threading.Thread(target=post, daemon=True).start()
 
     def on_image(self, msg):
         self.frame_count += 1
         if self.frame_count % 10 == 0: # Mise à jour toutes les 10 frames
             self.pub_wf_frames.publish(String(data=str(self.frame_count)))
             # Optionnel : Envoyer WF1 ACQUISITION_UPDATED toutes les X frames
-            # self.send_webhook(WEBHOOK_WF1, {"event_type": "ACQUISITION_UPDATED", "frames": self.frame_count, ...})
+            # self.send_webhook(self.wf1_url, {"event_type": "ACQUISITION_UPDATED", "frames": self.frame_count, ...})
 
     def on_perception_error(self, msg):
         if not msg.valid and not self.had_error:
@@ -80,7 +125,7 @@ class GatewayNode(Node):
                 "error_message": msg.reason,
                 "error_timestamp": now_iso()
             }
-            self.send_webhook(WEBHOOK_WF1, wf1_error)
+            self.send_webhook(self.wf1_url, wf1_error)
             self.pub_wf_session.publish(String(data=json.dumps(wf1_error)))
         elif msg.valid and self.had_error:
             self.had_error = False
@@ -92,7 +137,7 @@ class GatewayNode(Node):
                 "error_status": "RESOLVED",
                 "resumed_at": now_iso()
             }
-            self.send_webhook(WEBHOOK_WF1, wf1_resumed)
+            self.send_webhook(self.wf1_url, wf1_resumed)
             self.pub_wf_session.publish(String(data=json.dumps(wf1_resumed)))
 
     def on_pose_state(self, msg):
@@ -118,7 +163,7 @@ class GatewayNode(Node):
                 "validation_status": "VALID",
                 "validation_message": "Session data validated successfully"
             }
-            self.send_webhook(WEBHOOK_WF1, wf1_payload)
+            self.send_webhook(self.wf1_url, wf1_payload)
             self.pub_wf_session.publish(String(data=json.dumps(wf1_payload)))
             self.frame_count = 0 # Reset frame count
             
@@ -149,7 +194,7 @@ class GatewayNode(Node):
                     }
                 }
             }
-            self.send_webhook(WEBHOOK_WF2, wf2_payload)
+            self.send_webhook(self.wf2_url, wf2_payload)
 
     def send_align_goal(self, trial_id, max_iterations):
         self.session_id = trial_id
@@ -188,7 +233,7 @@ class GatewayNode(Node):
             "actual_position": self.current_pose,
             "execution_status": "COMPLETED" if result.success else "FAILED"
         }
-        self.send_webhook(WEBHOOK_WF4, wf4_payload)
+        self.send_webhook(self.wf4_url, wf4_payload)
 
     def feedback_callback(self, feedback_msg):
         fb = feedback_msg.feedback
@@ -211,7 +256,7 @@ class GatewayNode(Node):
                 "yaw": fb.actual_position.yaw * 57.2958, "pitch": fb.actual_position.pitch * 57.2958, "roll": fb.actual_position.roll * 57.2958
             }
         }
-        self.send_webhook(WEBHOOK_WF3, wf3_payload)
+        self.send_webhook(self.wf3_url, wf3_payload)
 
     def press_start(self):
         msg = String()
@@ -242,7 +287,7 @@ class GatewayNode(Node):
             "timestamp": now_iso(),
             "comment": f"Decision {decision_str} from API"
         }
-        self.send_webhook(WEBHOOK_WF2, wf2_decision)
+        self.send_webhook(self.wf2_twin_url, wf2_decision)
         return True, "Décision envoyée"
 
 # --- FastAPI ---
@@ -281,6 +326,23 @@ def start_session(req: SessionRequest):
 def decision(req: DecisionRequest):
     success, msg = node.send_decision(req.decision)
     return {"status": "success" if success else "error", "message": msg}
+
+@app.post("/api/webhook/{wf}")
+async def webhook_callback(wf: str, request: Request):
+    """F-Automation rappelle ce gateway : la reponse d'un workflow arrive ici."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {"raw": (await request.body()).decode("utf-8", "replace")[:1000]}
+    if node is None:
+        return {"received": False, "reason": "gateway not ready"}
+    node.on_webhook_response(f'callback:{wf}', payload)
+    return {"received": True, "wf": wf}
+
+@app.get("/api/webhook/last")
+def webhook_last():
+    """Derniere reponse recue (utile pour le digital twin qui interroge l'API)."""
+    return {"response": node.last_webhook_response if node else None}
 
 @app.get("/api/status")
 def status():

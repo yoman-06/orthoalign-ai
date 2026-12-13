@@ -30,6 +30,7 @@ setup(
             'sim_bridge_node = orthoalign_core.sim_bridge_node:main',
             'gateway = orthoalign_core.gateway:main',
             'mock_bridge_node = orthoalign_core.mock_bridge_node:main',
+            'pipeline_node = orthoalign_core.pipeline_node:main',
         ],
     },
 )

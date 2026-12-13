@@ -47,3 +47,13 @@ esp32_bridge_node:
     auto_enable: false          # true once servos are validated
     link_timeout_s: 1.5
     ack_timeout_s: 1.0
+
+pipeline_node:
+  ros__parameters:
+    pipeline_root: /home/sa3d/ortho-pipeline   # copie locale du projet du collegue
+    pair_template: /home/sa3d/ortho-pipeline/data/demo/demo/pair.json
+    use_yolo: true          # detection ONNX a chaque mesure
+    px_per_m: 1000.0        # PROVISOIRE (1 px = 1 mm) tant que S02 n'est pas calibre
+    invert_delta: false     # a basculer si le signe de la correction est inverse sur banc
+    timeout_s: 300.0        # une mesure M3+M3T prend ~70-85 s
+    max_age_s: 5.0          # age maximal des images au moment de la demande

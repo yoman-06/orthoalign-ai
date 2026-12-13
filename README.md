@@ -6,16 +6,46 @@ Two cameras -> perception -> correction plan -> digital-twin check -> operator v
 ## Layout
 - `src/orthoalign_interfaces` : messages, services, action
 - `src/orthoalign_core`       : nodes (camera, perception, alignment, panel, esp32 bridge), launch, params
-- `esp32_firmware/hexapod`    : ESP32 hexapod + crank-slider servo (Arduino, ESP32Servo)
-- `esp32_firmware/panel`      : ESP32 buttons + LEDs (Arduino)
+- `esp32_firmware`            : OBSOLETE - le firmware vit dans le projet PlatformIO
+                                 (`hexap/src`, cote Windows). Dossier a supprimer.
+- `src/orthoalign_cpp`        : pont serie C++ (pose et impulsions brutes)
+- `tools/`                    : test manuel des servos, simulateur de firmware
+- `digital twin/`             : salle 3D + hexapode (Three.js)
 
 ## Build and run
     colcon build --symlink-install && source install/setup.bash
     ros2 launch orthoalign_core ortho.launch.py mode:=real     # or mode:=sim
 
 With `mock: true` (default in params.yaml) the chain runs without hardware.
-Empty files wait for other decisions: `sim_bridge_node.py`, `gateway.py`; `vision.py` is a stub.
+Deux modes de perception :
+
+    ros2 launch orthoalign_core ortho.launch.py mode:=real perception:=stub      # valeurs fixes
+    ros2 launch orthoalign_core ortho.launch.py mode:=real perception:=pipeline  # M3/M3T reel
+
+Avec `perception:=pipeline`, la mesure se demande explicitement
+(`ros2 service call /ortho/measure std_srvs/srv/Trigger`) car un cycle M3+M3T
+prend ~85 s. Voir `docs/integration_pipeline.md`.
+Etat detaille, ce qui est verifie et ce qui bloque : `docs/etat_du_projet.md`.
 
 ## Assembly-day checks
-    ros2 service call /hexapod/enable std_srvs/srv/Trigger
-    ros2 topic pub --once /hexapod/servo_raw std_msgs/msg/Float32MultiArray "{data: [6, 90]}"
+    ros2 service call /hexapod/home std_srvs/srv/Trigger
+    ros2 topic pub --once /hexapod/servo_raw std_msgs/msg/Float64MultiArray "{data: [2, 1600]}"
+
+`servo_raw` takes `[canal 0-5, impulsion en us]` (voir `hexapod_bridge_cpp`).
+
+## Firmware : pose -> servos
+
+`MOVE s w h r p y` (mm, degres) passe par l'IK (`Geometrie.h`, projet `hexap`)
+et bouge les 6 servos. Une pose hors portee repond `ERR IK <motif>` sans rien bouger.
+
+Verification sans ESP32 :
+
+    tools/firmware_sim/run.sh        # compile le firmware sur PC et rejoue 7 scenarios
+
+## Test manuel des servos
+
+    python3 tools/servo_jog.py --port /dev/ttyUSB0     # direct serie
+    python3 tools/servo_jog.py --ros                   # via le pont ROS
+
+Voir `docs/manual_servo_test.md` (commandes, plages de securite, depannage).
+
