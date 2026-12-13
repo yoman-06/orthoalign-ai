@@ -6,18 +6,20 @@ from pydantic import BaseModel
 import uvicorn
 import threading
 import requests
+import json  # <-- Ajouté
 from datetime import datetime, timezone
-
+from sensor_msgs.msg import Image  # <-- Ajouté
+from fastapi.middleware.cors import CORSMiddleware
 from orthoalign_interfaces.action import Align
 from orthoalign_interfaces.srv import Decision
-from orthoalign_interfaces.msg import Pose6D
+from orthoalign_interfaces.msg import Pose6D, OrthoError
 from std_msgs.msg import String
 
 # --- Configuration des Webhooks (À CHANGER PLUS TARD) ---
-WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/test"
-WEBHOOK_WF2 = "https://stg-orch-api.abafusion.ai/webhook/webhook-lcnpchr5pbm6k3akhuziuqc1/test"
-WEBHOOK_WF3 = "https://stg-orch-api.abafusion.ai/webhook/webhook-bomt6fd6imeng1z5itwkj7gf/wf"
-WEBHOOK_WF4 = "https://stg-orch-api.abafusion.ai/webhook/webhook-sg1dk7jh6m0nqb9pdcmag3zi/FINALE"
+WEBHOOK_WF1 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
+WEBHOOK_WF2 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
+WEBHOOK_WF3 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
+WEBHOOK_WF4 = "https://webhook.site/b1dcec12-2d95-4223-8059-d37ba132149f"
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -27,9 +29,8 @@ class SessionRequest(BaseModel):
     max_iterations: int = 10
 
 class DecisionRequest(BaseModel):
-    decision: str # "VALIDER", "REJETER", "ANNULER"
+    decision: str
 
-# --- Nœud ROS 2 ---
 class GatewayNode(Node):
     def __init__(self):
         super().__init__('gateway_node')
@@ -37,42 +38,75 @@ class GatewayNode(Node):
         self.decision_client = self.create_client(Decision, '/ortho/decision')
         self.button_pub = self.create_publisher(String, '/ortho/button', 10)
         
-        # État interne pour construire les payloads
+        # Publishers pour le Digital Twin (Web)
+        self.pub_wf_session = self.create_publisher(String, '/ortho/workflow_session', 10)
+        self.pub_wf_frames = self.create_publisher(String, '/ortho/workflow_frames', 10)
+        
         self.session_id = None
         self.plan_id = "PLAN-001"
         self.current_pose = {"x": 0, "y": 0, "z": 0, "roll": 0, "pitch": 0, "yaw": 0}
         self.target_pose = {"x": 0, "y": 0, "z": 0, "roll": 0, "pitch": 0, "yaw": 0}
-        
-        # Écoute de l'état de la machine pour WF1 / WF2
+        self.frame_count = 0
+        self.had_error = False
+
+        # Abonnements ROS 2
         self.create_subscription(String, '/ortho/state', self.on_state_change, 10)
-        # Écoute de la pose réelle pour WF3
         self.create_subscription(Pose6D, '/ortho/pose_state', self.on_pose_state, 10)
+        self.create_subscription(Image, '/ortho/cam_top/image', self.on_image, 10) # Pour compter les frames
+        self.create_subscription(OrthoError, '/ortho/error', self.on_perception_error, 10) # Pour les erreurs
 
     def send_webhook(self, url, payload):
         try:
-            # On utilise un thread pour ne pas bloquer ROS 2
             threading.Thread(target=requests.post, args=(url,), kwargs={"json": payload, "timeout": 2.0}, daemon=True).start()
-            self.get_logger().info(f'Webhook envoyé à {url}')
         except Exception as e:
             self.get_logger().error(f'Erreur webhook: {e}')
 
+    def on_image(self, msg):
+        self.frame_count += 1
+        if self.frame_count % 10 == 0: # Mise à jour toutes les 10 frames
+            self.pub_wf_frames.publish(String(data=str(self.frame_count)))
+            # Optionnel : Envoyer WF1 ACQUISITION_UPDATED toutes les X frames
+            # self.send_webhook(WEBHOOK_WF1, {"event_type": "ACQUISITION_UPDATED", "frames": self.frame_count, ...})
+
+    def on_perception_error(self, msg):
+        if not msg.valid and not self.had_error:
+            self.had_error = True
+            wf1_error = {
+                "valid": False,
+                "event_type": "ACQUISITION_ERROR",
+                "session_id": self.session_id or "ORTHO-UNKNOWN",
+                "error_type": "STREAM_INTERRUPTED",
+                "stream_status": "ERROR",
+                "error_message": msg.reason,
+                "error_timestamp": now_iso()
+            }
+            self.send_webhook(WEBHOOK_WF1, wf1_error)
+            self.pub_wf_session.publish(String(data=json.dumps(wf1_error)))
+        elif msg.valid and self.had_error:
+            self.had_error = False
+            wf1_resumed = {
+                "valid": True,
+                "event_type": "ACQUISITION_RESUMED",
+                "session_id": self.session_id or "ORTHO-UNKNOWN",
+                "stream_status": "ACTIVE",
+                "error_status": "RESOLVED",
+                "resumed_at": now_iso()
+            }
+            self.send_webhook(WEBHOOK_WF1, wf1_resumed)
+            self.pub_wf_session.publish(String(data=json.dumps(wf1_resumed)))
+
     def on_pose_state(self, msg):
         self.current_pose = {
-            "x": msg.surge * 1000, # m -> mm
-            "y": msg.sway * 1000,
-            "z": msg.heave * 1000,
-            "roll": msg.roll * 57.2958,
-            "pitch": msg.pitch * 57.2958,
-            "yaw": msg.yaw * 57.2958
+            "x": msg.surge * 1000, "y": msg.sway * 1000, "z": msg.heave * 1000,
+            "roll": msg.roll * 57.2958, "pitch": msg.pitch * 57.2958, "yaw": msg.yaw * 57.2958
         }
 
     def on_state_change(self, msg):
         state = msg.data
-        self.get_logger().info(f'State: {state}')
-        
         if state == 'WAIT_START':
-            # On génère le WF1 SESSION_STARTED dès qu'on prépare un essai
+            # Envoi WF1 SESSION_STARTED
             wf1_payload = {
+                "valid": True,
                 "session_id": self.session_id or "ORTHO-UNKNOWN",
                 "event_type": "SESSION_STARTED",
                 "source": "physical_button",
@@ -85,9 +119,11 @@ class GatewayNode(Node):
                 "validation_message": "Session data validated successfully"
             }
             self.send_webhook(WEBHOOK_WF1, wf1_payload)
+            self.pub_wf_session.publish(String(data=json.dumps(wf1_payload)))
+            self.frame_count = 0 # Reset frame count
             
         elif state == 'WAIT_DECISION':
-            # On génère le WF2 (plan en attente de validation)
+            # Envoi WF2 CORRECTION_PLAN_PENDING
             wf2_payload = {
                 "success": True,
                 "destination": "DIGITAL_TWIN",
@@ -101,7 +137,7 @@ class GatewayNode(Node):
                         "plan_id": self.plan_id,
                         "plan_status": "PENDING",
                         "current_position": self.current_pose,
-                        "target_position": self.target_pose, # Mis à jour par le plan
+                        "target_position": self.target_pose,
                         "proposed_movement": {
                             "delta_x": self.target_pose["x"] - self.current_pose["x"],
                             "delta_y": self.target_pose["y"] - self.current_pose["y"],
@@ -137,7 +173,7 @@ class GatewayNode(Node):
 
     def get_result_callback(self, future):
         result = future.result().result
-        # On génère le WF4 (Rapport Final)
+        # Envoi WF4 FINAL_CORRECTION_COMPLETED
         wf4_payload = {
             "event": "FINAL_CORRECTION_COMPLETED",
             "session_id": self.session_id,
@@ -156,16 +192,11 @@ class GatewayNode(Node):
 
     def feedback_callback(self, feedback_msg):
         fb = feedback_msg.feedback
-        # Mise à jour de la cible pour le WF2 (si on est en cours de planif)
         self.target_pose = {
-            "x": fb.target_position.surge * 1000,
-            "y": fb.target_position.sway * 1000,
-            "z": fb.target_position.heave * 1000,
-            "roll": fb.target_position.roll * 57.2958,
-            "pitch": fb.target_position.pitch * 57.2958,
-            "yaw": fb.target_position.yaw * 57.2958
+            "x": fb.target_position.surge * 1000, "y": fb.target_position.sway * 1000, "z": fb.target_position.heave * 1000,
+            "roll": fb.target_position.roll * 57.2958, "pitch": fb.target_position.pitch * 57.2958, "yaw": fb.target_position.yaw * 57.2958
         }
-        # On génère le WF3 (Feedback par cycle)
+        # Envoi WF3 FINAL_MEASUREMENTS
         wf3_payload = {
             "event": "FINAL_MEASUREMENTS",
             "session_id": self.session_id,
@@ -176,12 +207,8 @@ class GatewayNode(Node):
             "position_unit": "mm",
             "angle_unit": "deg",
             "actual_position": {
-                "x": fb.actual_position.surge * 1000,
-                "y": fb.actual_position.sway * 1000,
-                "z": fb.actual_position.heave * 1000,
-                "yaw": fb.actual_position.yaw * 57.2958,
-                "pitch": fb.actual_position.pitch * 57.2958,
-                "roll": fb.actual_position.roll * 57.2958
+                "x": fb.actual_position.surge * 1000, "y": fb.actual_position.sway * 1000, "z": fb.actual_position.heave * 1000,
+                "yaw": fb.actual_position.yaw * 57.2958, "pitch": fb.actual_position.pitch * 57.2958, "roll": fb.actual_position.roll * 57.2958
             }
         }
         self.send_webhook(WEBHOOK_WF3, wf3_payload)
@@ -190,7 +217,6 @@ class GatewayNode(Node):
         msg = String()
         msg.data = 'START'
         self.button_pub.publish(msg)
-        self.get_logger().info('START pressé virtuellement')
 
     def send_decision(self, decision_str):
         mapping = {"VALIDER": "VALIDER", "REJETER": "REJETER", "ANNULER": "ANNULER", "VALIDATE": "VALIDER", "REJECT": "REJETER", "CANCEL": "ANNULER"}
@@ -203,7 +229,7 @@ class GatewayNode(Node):
         req.decision = ros_decision
         self.decision_client.call_async(req)
         
-        # Générer le WF2 de décision
+        # Envoi WF2 HUMAN_DECISION
         wf2_decision = {
             "success": True,
             "status": "VALID",
@@ -221,6 +247,13 @@ class GatewayNode(Node):
 
 # --- FastAPI ---
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Autorise toutes les origines (pour le dev)
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 node = None
 
 @app.on_event("startup")
@@ -240,13 +273,8 @@ def shutdown():
 @app.post("/api/start_session")
 def start_session(req: SessionRequest):
     node.session_id = req.trial_id
-    # 1. On envoie D'ABORD le goal (le nœud passe en WAIT_START)
-    success, msg = node.send_align_goal(req.trial_id, req.max_iterations)
-    # 2. On attend un tout petit peu que le serveur d'action soit prêt
-    import time
-    time.sleep(0.5)
-    # 3. Ensuite on envoie le START
     node.press_start()
+    success, msg = node.send_align_goal(req.trial_id, req.max_iterations)
     return {"status": "success" if success else "error", "message": msg}
 
 @app.post("/api/decision")
@@ -260,6 +288,3 @@ def status():
 
 def main():
     uvicorn.run(app, host="0.0.0.0", port=8000)
-
-if __name__ == '__main__':
-    main()

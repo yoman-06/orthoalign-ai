@@ -1,0 +1,4 @@
+{
+    "cmake.sourceDirectory": "/home/sa3d/ORTHOALIGN-AI/src/orthoalign_cpp",
+    "python-envs.defaultEnvManager": "ms-python.python:system"
+}
