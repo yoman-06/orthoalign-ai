@@ -49,6 +49,7 @@ class GatewayNode(Node):
         # Reponses de F-Automation : le reste du systeme ROS peut s'y abonner.
         self.pub_workflow_response = self.create_publisher(String, '/ortho/workflow_response', 10)
         self.last_webhook_response = None
+        self.wf1_started = False
         
         # Webhooks : valeurs par defaut ci-dessus, surchargeables en parametres ROS.
         self.wf1_url = self.declare_parameter('webhook_wf1', WEBHOOK_WF1).value
@@ -77,6 +78,48 @@ class GatewayNode(Node):
         self.last_webhook_response = msg
         self.pub_workflow_response.publish(String(data=json.dumps(msg)))
         self.get_logger().info(f'Reponse workflow [{source}] : {json.dumps(payload)[:240]}')
+
+    def post_webhook_sync(self, url, payload, timeout=6.0):
+        """Envoi bloquant : sert quand on attend une reponse (session_id de WF1)."""
+        try:
+            r = requests.post(url, json=payload, timeout=timeout)
+        except requests.RequestException as e:
+            self.get_logger().error(f'Webhook injoignable ({url}): {e}')
+            return None
+        if r.status_code >= 400:
+            self.get_logger().error(f'Webhook HTTP {r.status_code} : {r.text[:140]}')
+            return None
+        try:
+            return r.json()
+        except ValueError:
+            return {"raw": r.text[:400]}
+
+    def send_wf1_session_started(self):
+        """WF1 entrant : SESSION_STARTED ; WF1 sortant : session_id a afficher."""
+        if self.wf1_started:
+            return self.session_id
+        payload = {
+            "event_type": "SESSION_STARTED",
+            "source": "physical_button",
+            "timestamp": now_iso(),
+            "device_id": "ESP32-001",
+        }
+        self.get_logger().info('WF1 -> SESSION_STARTED')
+        reply = self.post_webhook_sync(self.wf1_url, payload)
+
+        if reply and reply.get("session_id"):
+            self.session_id = reply["session_id"]
+            self.on_webhook_response('reply:SESSION_STARTED', reply)
+            self.pub_wf_session.publish(String(data=json.dumps(reply)))
+            self.get_logger().info(f'WF1 <- session_id {self.session_id}')
+        else:
+            if not self.session_id:
+                self.session_id = 'ORTHO-' + now_iso()[:19].replace('-', '').replace(':', '').replace('T', '-')
+            self.pub_wf_session.publish(String(data=json.dumps(payload)))
+            self.get_logger().warn('WF1 sans reponse : identifiant de session garde localement')
+
+        self.wf1_started = True
+        return self.session_id
 
     def send_webhook(self, url, payload):
         """Envoi non bloquant, mais une erreur HTTP doit se voir dans les logs."""
@@ -149,22 +192,9 @@ class GatewayNode(Node):
     def on_state_change(self, msg):
         state = msg.data
         if state == 'WAIT_START':
-            # Envoi WF1 SESSION_STARTED
-            wf1_payload = {
-                "valid": True,
-                "session_id": self.session_id or "ORTHO-UNKNOWN",
-                "event_type": "SESSION_STARTED",
-                "source": "physical_button",
-                "device_id": "ESP32-001",
-                "start_timestamp": now_iso(),
-                "session_status": "INITIALIZED",
-                "acquisition_status": "NOT_STARTED",
-                "created_at": now_iso(),
-                "validation_status": "VALID",
-                "validation_message": "Session data validated successfully"
-            }
-            self.send_webhook(self.wf1_url, wf1_payload)
-            self.pub_wf_session.publish(String(data=json.dumps(wf1_payload)))
+            # Entree du bouton physique : WF1 SESSION_STARTED si ce n'est pas
+            # deja fait par /api/start_session (clic dans le digital twin).
+            self.send_wf1_session_started()
             self.frame_count = 0 # Reset frame count
             
         elif state == 'WAIT_DECISION':
@@ -197,7 +227,8 @@ class GatewayNode(Node):
             self.send_webhook(self.wf2_url, wf2_payload)
 
     def send_align_goal(self, trial_id, max_iterations):
-        self.session_id = trial_id
+        if trial_id:
+            self.session_id = trial_id
         if not self.action_client.wait_for_server(timeout_sec=2.0):
             return False, "Action server non disponible"
         
@@ -317,10 +348,15 @@ def shutdown():
 
 @app.post("/api/start_session")
 def start_session(req: SessionRequest):
+    # 1. WF1 : envoyer SESSION_STARTED et recuperer la sortie (session_id).
     node.session_id = req.trial_id
+    node.wf1_started = False
+    session_id = node.send_wf1_session_started()
+    # 2. Demarrer l'alignement avec l'identifiant valide par WF1.
     node.press_start()
-    success, msg = node.send_align_goal(req.trial_id, req.max_iterations)
-    return {"status": "success" if success else "error", "message": msg}
+    success, msg = node.send_align_goal(session_id, req.max_iterations)
+    return {"status": "success" if success else "error", "message": msg,
+            "session_id": session_id}
 
 @app.post("/api/decision")
 def decision(req: DecisionRequest):
