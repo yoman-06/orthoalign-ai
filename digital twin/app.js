@@ -256,29 +256,19 @@ const buttonTopic = new ROSLIB.Topic({
     ros: ros, name: '/ortho/button', messageType: 'std_msgs/msg/String'
 });
 
+// Demande de demarrage : passe par ROS (rosbridge), pas par HTTP.
+// Le gateway (noeud ROS) recoit ce message, envoie WF1 a F-Automation, puis
+// cree le goal d'alignement et publie le START quand le noeud l'attend.
+const startTopic = new ROSLIB.Topic({
+    ros: ros, name: '/ortho/start_request', messageType: 'std_msgs/msg/String'
+});
+
 document.getElementById('btn-start').onclick = () => {
-    console.log("Bouton Démarrer cliqué, envoi au Gateway...");
-    
-    // 1. On prévient le Gateway de démarrer la session
-    fetch('http://localhost:8000/api/start_session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-            trial_id: 'ORTHO-20261201-001', // ID de session
-            max_iterations: 5 
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        console.log("Gateway a répondu:", data);
-        // 2. Une fois que le Gateway a lancé l'action, on envoie le START physique
-        // (Car le Gateway ne fait qu'envoyer le goal, il attend le START pour planifier)
-        buttonTopic.publish(new ROSLIB.Message({ data: 'START' }));
-    })
-    .catch(error => {
-        console.error("Erreur avec le Gateway:", error);
-        alert("Impossible de contacter le Gateway. Est-il bien lancé sur le port 8000 ?");
-    });
+    console.log("Bouton Démarrer cliqué : envoi de la demande via ROS...");
+    startTopic.publish(new ROSLIB.Message({ data: JSON.stringify({
+        trial_id: 'ORTHO-20261201-001',
+        max_iterations: 5
+    }) }));
 };
 document.getElementById('btn-stop').onclick = () => buttonTopic.publish(new ROSLIB.Message({ data: 'STOP' }));
 

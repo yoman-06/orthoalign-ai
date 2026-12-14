@@ -4,14 +4,15 @@
 
 ```
 Digital Twin (bouton Start)
-   -> POST http://localhost:8000/api/start_session
-      -> Gateway
+   -> ROS topic /ortho/start_request  (via rosbridge, aucun HTTP cote twin)
+      -> gateway (noeud ROS, detient les URLs des webhooks)
          1. POST WF1  SESSION_STARTED {event_type, source, timestamp, device_id}
             (entree du PDF "input workflow")
          2. recoit la sortie {session_id, session_status, validation_status...}
             (sortie du PDF "workflow output")
          3. publie /ortho/workflow_session  -> le twin affiche le session_id
-         4. lance l'alignement avec ce session_id
+         4. cree le goal d'alignement avec ce session_id
+         5. publie /ortho/button START quand le noeud est en WAIT_START
 ```
 
 L'entree envoyee correspond exactement a `Event 1 — SESSION_STARTED` du PDF

@@ -50,6 +50,7 @@ class GatewayNode(Node):
         self.pub_workflow_response = self.create_publisher(String, '/ortho/workflow_response', 10)
         self.last_webhook_response = None
         self.wf1_started = False
+        self.await_wait_start = False
         
         # Webhooks : valeurs par defaut ci-dessus, surchargeables en parametres ROS.
         self.wf1_url = self.declare_parameter('webhook_wf1', WEBHOOK_WF1).value
@@ -68,6 +69,7 @@ class GatewayNode(Node):
 
         # Abonnements ROS 2
         self.create_subscription(String, '/ortho/state', self.on_state_change, 10)
+        self.create_subscription(String, '/ortho/start_request', self.on_start_request, 10)
         self.create_subscription(Pose6D, '/ortho/pose_state', self.on_pose_state, 10)
         self.create_subscription(Image, '/ortho/cam_top/image', self.on_image, 10) # Pour compter les frames
         self.create_subscription(OrthoError, '/ortho/error', self.on_perception_error, 10) # Pour les erreurs
@@ -93,6 +95,25 @@ class GatewayNode(Node):
             return r.json()
         except ValueError:
             return {"raw": r.text[:400]}
+
+    def on_start_request(self, msg):
+        """Start clique dans le digital twin, transmis par ROS (pas par HTTP)."""
+        try:
+            data = json.loads(msg.data) if msg.data else {}
+        except ValueError:
+            data = {}
+        trial_id = data.get('trial_id') or msg.data or 'ORTHO-LOCAL'
+        max_iterations = int(data.get('max_iterations', 5))
+        ok, info = self.begin_session(trial_id, max_iterations)
+        self.get_logger().info(f'Start ROS -> WF1 {info} ({ok})')
+
+    def begin_session(self, trial_id, max_iterations):
+        """WF1 puis goal d'alignement ; le START part quand le noeud attend."""
+        self.session_id = trial_id
+        self.wf1_started = False
+        self.await_wait_start = True
+        session_id = self.send_wf1_session_started()
+        return self.send_align_goal(session_id, max_iterations)
 
     def send_wf1_session_started(self):
         """WF1 entrant : SESSION_STARTED ; WF1 sortant : session_id a afficher."""
@@ -193,9 +214,14 @@ class GatewayNode(Node):
         state = msg.data
         if state == 'WAIT_START':
             # Entree du bouton physique : WF1 SESSION_STARTED si ce n'est pas
-            # deja fait par /api/start_session (clic dans le digital twin).
+            # deja fait par une demande de start (ROS ou HTTP).
             self.send_wf1_session_started()
             self.frame_count = 0 # Reset frame count
+            if self.await_wait_start:
+                # Le noeud est maintenant en attente : START peut etre publie
+                # sans risquer d'etre ignore (l'ancien ordre START->goal bugait).
+                self.await_wait_start = False
+                self.press_start()
             
         elif state == 'WAIT_DECISION':
             # Envoi WF2 CORRECTION_PLAN_PENDING
@@ -348,15 +374,10 @@ def shutdown():
 
 @app.post("/api/start_session")
 def start_session(req: SessionRequest):
-    # 1. WF1 : envoyer SESSION_STARTED et recuperer la sortie (session_id).
-    node.session_id = req.trial_id
-    node.wf1_started = False
-    session_id = node.send_wf1_session_started()
-    # 2. Demarrer l'alignement avec l'identifiant valide par WF1.
-    node.press_start()
-    success, msg = node.send_align_goal(session_id, req.max_iterations)
+    # Meme flux que le clic Start via ROS (/ortho/start_request).
+    success, msg = node.begin_session(req.trial_id, req.max_iterations)
     return {"status": "success" if success else "error", "message": msg,
-            "session_id": session_id}
+            "session_id": node.session_id}
 
 @app.post("/api/decision")
 def decision(req: DecisionRequest):
