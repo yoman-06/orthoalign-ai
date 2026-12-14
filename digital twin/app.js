@@ -210,6 +210,9 @@ document.getElementById('btn-focus-screen').onclick = () => {
     cameraActive = true;
     session++;
     demanderImage();
+    // La camera du twin demarre : on le signale a ROS (le gateway envoie
+    // ACQUISITION_STARTED au workflow). Ce flux n'est pas un topic d'images.
+    acquisitionTopic.publish(new ROSLIB.Message({ data: 'ACQUISITION_STARTED' }));
 };
 
 document.getElementById('btn-focus-ortho').onclick = () => {
@@ -217,12 +220,8 @@ document.getElementById('btn-focus-ortho').onclick = () => {
     cameraActive = false;
     clearTimeout(retry);
     if (screenMesh) screenMesh.visible = false;
-    fetch(`${SERVER}/stop`).catch(() => {});
-};
-
-document.getElementById('btn-focus-ortho').onclick = () => {
-    moveCameraTo('room');
     if (boneModel) boneModel.visible = false;
+    fetch(`${SERVER}/stop`).catch(() => {});
 };
 
 // ==========================================
@@ -254,6 +253,10 @@ ros.on('close', () => {
 // --- 13. ENVOYER DES COMMANDES ---
 const buttonTopic = new ROSLIB.Topic({
     ros: ros, name: '/ortho/button', messageType: 'std_msgs/msg/String'
+});
+
+const acquisitionTopic = new ROSLIB.Topic({
+    ros: ros, name: '/ortho/acquisition_start', messageType: 'std_msgs/msg/String'
 });
 
 // Demande de demarrage : passe par ROS (rosbridge), pas par HTTP.

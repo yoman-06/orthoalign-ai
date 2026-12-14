@@ -67,11 +67,13 @@ class GatewayNode(Node):
         self.frame_count = 0
         self.had_error = False
         self.acquisition_started = False
+        self.camera_on = False
         self.frame_timer = None
 
         # Abonnements ROS 2
         self.create_subscription(String, '/ortho/state', self.on_state_change, 10)
         self.create_subscription(String, '/ortho/start_request', self.on_start_request, 10)
+        self.create_subscription(String, '/ortho/acquisition_start', self.on_acquisition_start, 10)
         self.create_subscription(Pose6D, '/ortho/pose_state', self.on_pose_state, 10)
         self.create_subscription(Image, '/ortho/cam_top/image', self.on_image, 10) # Pour compter les frames
         self.create_subscription(OrthoError, '/ortho/error', self.on_perception_error, 10) # Pour les erreurs
@@ -110,6 +112,13 @@ class GatewayNode(Node):
         ok, info = self.begin_session(trial_id, max_iterations)
         self.get_logger().info(f'Start ROS -> WF1 {info} ({ok})')
 
+    def on_acquisition_start(self, msg):
+        """La camera du digital twin vient de demarrer (bouton Focus ecran)."""
+        self.camera_on = True
+        self.get_logger().info('Camera du twin demarree')
+        if self.session_id:
+            self.send_acquisition_started()
+
     def begin_session(self, trial_id, max_iterations):
         """WF1 puis goal d'alignement ; le START part quand le noeud attend."""
         self.session_id = trial_id
@@ -117,6 +126,9 @@ class GatewayNode(Node):
         self.acquisition_started = False
         self.await_wait_start = True
         session_id = self.send_wf1_session_started()
+        if self.camera_on:
+            # camera deja allumee avant le clic Start : l'acquisition commence.
+            self.send_acquisition_started()
         return self.send_align_goal(session_id, max_iterations)
 
     def send_wf1_event(self, payload, label):
