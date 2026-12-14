@@ -72,4 +72,8 @@ Simuler le mode rappel :
 - [x] `GET /api/webhook/last` renvoie la derniere reponse
 - [x] ACQUISITION_STARTED : envoye quand la camera du twin demarre (bouton Focus ecran)
   ou au premier frame ROS si une session est deja ouverte
-- [ ] ACQUISITION_UPDATED / SESSION_COMPLETED / ACQUISITION_ERROR / RESUMED
+- [x] ACQUISITION_UPDATED : periodique (2 s) depuis le compteur de frames du twin
+- [x] SESSION_COMPLETED : bouton Stop (source physical_button)
+- [x] ACQUISITION_ERROR / ACQUISITION_RESUMED : surveillance du flux (3 s sans frame)
+- [x] WF2 entrant : plan (Human Validation) et decision humaine (VALIDATE/REJECT/CANCEL)
+- [x] WF3 FINAL_MEASUREMENTS et WF4 FINAL_CORRECTION_COMPLETED (deja en place)
