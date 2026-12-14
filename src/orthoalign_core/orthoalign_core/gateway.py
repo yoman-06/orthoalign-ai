@@ -20,7 +20,7 @@ from std_msgs.msg import String
 #   ros2 run orthoalign_core gateway --ros-args -p webhook_wf1:=https://...
 # WF2 existe en deux exemplaires : "from backend" (plan en attente, pousse par
 # ce gateway) et "from digital twin" (decision humaine, declenchee depuis l'UI).
-WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/"
+WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/test"
 WEBHOOK_WF2 = "https://stg-orch-api.abafusion.ai/webhook/webhook-lcnpchr5pbm6k3akhuziuqc1/"
 WEBHOOK_WF2_TWIN = "https://stg-orch-api.abafusion.ai/webhook/webhook-d6pf70a8pununhvrfcwbyacg/"
 WEBHOOK_WF3 = "https://stg-orch-api.abafusion.ai/webhook/webhook-bomt6fd6imeng1z5itwkj7gf/wf"
@@ -66,6 +66,8 @@ class GatewayNode(Node):
         self.target_pose = {"x": 0, "y": 0, "z": 0, "roll": 0, "pitch": 0, "yaw": 0}
         self.frame_count = 0
         self.had_error = False
+        self.acquisition_started = False
+        self.frame_timer = None
 
         # Abonnements ROS 2
         self.create_subscription(String, '/ortho/state', self.on_state_change, 10)
@@ -84,7 +86,8 @@ class GatewayNode(Node):
     def post_webhook_sync(self, url, payload, timeout=6.0):
         """Envoi bloquant : sert quand on attend une reponse (session_id de WF1)."""
         try:
-            r = requests.post(url, json=payload, timeout=timeout)
+            r = requests.post(url, json=payload, timeout=timeout,
+                              headers={"X-Ortho-Source": "orthoalign-gateway"})
         except requests.RequestException as e:
             self.get_logger().error(f'Webhook injoignable ({url}): {e}')
             return None
@@ -111,9 +114,45 @@ class GatewayNode(Node):
         """WF1 puis goal d'alignement ; le START part quand le noeud attend."""
         self.session_id = trial_id
         self.wf1_started = False
+        self.acquisition_started = False
         self.await_wait_start = True
         session_id = self.send_wf1_session_started()
         return self.send_align_goal(session_id, max_iterations)
+
+    def send_wf1_event(self, payload, label):
+        """Envoie un evenement WF1 et pousse la sortie vers le twin."""
+        reply = self.post_webhook_sync(self.wf1_url, payload)
+        if reply and reply.get("valid", True):
+            self.on_webhook_response(f'reply:{label}', reply)
+            self.pub_wf_session.publish(String(data=json.dumps(reply)))
+            return reply
+        self.pub_wf_session.publish(String(data=json.dumps(payload)))
+        return None
+
+    def send_acquisition_started(self):
+        """WF1 ACQUISITION_STARTED : la camera commence a fournir des images."""
+        if self.acquisition_started or not self.session_id:
+            return
+        self.acquisition_started = True
+        payload = {
+            "event_type": "ACQUISITION_STARTED",
+            "session_id": self.session_id,
+            "stream_id": "VIDEO-001",
+            "source": "camera_node",
+            "device_id": "CAM-001",
+            "stream_status": "ACTIVE",
+            "timestamp": now_iso(),
+        }
+        self.get_logger().info('WF1 -> ACQUISITION_STARTED')
+
+        def post():
+            reply = self.send_wf1_event(payload, 'ACQUISITION_STARTED')
+            if reply:
+                self.get_logger().info(
+                    f'WF1 <- acquisition_status {reply.get("acquisition_status")}')
+
+        # thread : le callback image ne doit pas attendre un webhook.
+        threading.Thread(target=post, daemon=True).start()
 
     def send_wf1_session_started(self):
         """WF1 entrant : SESSION_STARTED ; WF1 sortant : session_id a afficher."""
@@ -121,7 +160,7 @@ class GatewayNode(Node):
             return self.session_id
         payload = {
             "event_type": "SESSION_STARTED",
-            "source": "physical_button",
+            "source": "start_button",
             "timestamp": now_iso(),
             "device_id": "ESP32-001",
         }
@@ -172,6 +211,8 @@ class GatewayNode(Node):
 
     def on_image(self, msg):
         self.frame_count += 1
+        if not self.acquisition_started:
+            self.send_acquisition_started()
         if self.frame_count % 10 == 0: # Mise à jour toutes les 10 frames
             self.pub_wf_frames.publish(String(data=str(self.frame_count)))
             # Optionnel : Envoyer WF1 ACQUISITION_UPDATED toutes les X frames

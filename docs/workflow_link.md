@@ -70,4 +70,5 @@ Simuler le mode rappel :
 - [x] mode rappel (`POST /api/webhook/wf1`) recu et publie sur
       `/ortho/workflow_response`
 - [x] `GET /api/webhook/last` renvoie la derniere reponse
-- [ ] ACQUISITION_STARTED / UPDATED / COMPLETED (WF1) : a brancher ensuite
+- [x] ACQUISITION_STARTED : envoye au premier frame apres le demarrage de session
+- [ ] ACQUISITION_UPDATED / SESSION_COMPLETED / ACQUISITION_ERROR / RESUMED
