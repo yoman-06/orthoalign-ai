@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "SYN_t",
+  "calibration_id": "SYN",
+  "status": "SYN",
+  "source": "SYN",
+  "sequence": -1,
+  "frame": "B",
+  "units": [
+    "m",
+    "rad"
+  ],
+  "action": "P11",
+  "target": {
+    "B_T_P_target": [
+      [
+        0.9998644507850626,
+        -0.013807769632645503,
+        0.008968029552640694,
+        -0.14999972890157012
+      ],
+      [
+        0.01396164870210047,
+        0.9997523604384831,
+        -0.017328882341356634,
+        -0.001527923297404201
+      ],
+      [
+        -0.008726535498373935,
+        0.017451741903123544,
+        0.9998096240198643,
+        0.001517453070996748
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "horn_delta_deg_by_servo": {
+      "S0": 5.417890852897718,
+      "S1": -8.964801185634096,
+      "S2": 1.7755373027572319,
+      "S3": -8.806731133597175,
+      "S4": 15.114960610950886,
+      "S5": -18.88257956348189
+    },
+    "firmware_pose": {
+      "X_m": -0.0020002710984298733,
+      "Y_m": 0.001527923297404201,
+      "Z_m": 0.001517453070996748,
+      "roll_rad": -0.017391974724653588,
+      "pitch_rad": -0.008848128370778889,
+      "yaw_rad": 0.013886036616288802
+    },
+    "trajectory_steps": 40,
+    "trajectory_worst_margin": 0.5202330110856572,
+    "condition": 6.208600558150808
+  },
+  "expires_ns": 3000000000,
+  "admissible": true,
+  "reason": "trajectoire enti\u00e8re admissible (SIM) | motion_enabled=false : proposition hors ligne, aucune \u00e9mission",
+  "physical_emission_allowed": false,
+  "advisory": {
+    "gold_source": "SIM_FIXTURE",
+    "m2_source": "SIM_FORMULA",
+    "limits_source": "SIM_FIXTURE",
+    "E_translation_mm": [
+      2.0000000000000018,
+      -1.5000000000000004,
+      1.5
+    ],
+    "log_so3_E_deg": [
+      0.9964867491208527,
+      0.5069604122355955,
+      0.795611292277471
+    ],
+    "split": {
+      "found": true,
+      "d_m": 0.0,
+      "margin": 0.5202330110856572,
+      "manual_dz_m": 0.0,
+      "needs_recapture": false,
+      "n_candidates": 1,
+      "margin_at_d0": 0.5202330110856572
+    }
+  }
+}

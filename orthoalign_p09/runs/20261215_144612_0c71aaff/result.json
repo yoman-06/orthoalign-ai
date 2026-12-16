@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "rgb00",
+  "calibration_id": "SYN-RGB350",
+  "source": "SYN",
+  "class_id": null,
+  "refined_by": "NONE_PASSTHROUGH",
+  "status": "REJECTED",
+  "initial": null,
+  "refined": null,
+  "residual_px": null,
+  "observability": null,
+  "reason": "REJECTED, INSTANCE_COUNT:Top:1, INSTANCE_COUNT:Side:1",
+  "B_T_P": null,
+  "B_T_P_star": null,
+  "delta_t_B_m": null,
+  "delta_R_B": null
+}

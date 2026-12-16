@@ -1,0 +1,63 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 28; 40; 56
+    Fixed Frame: base_p09
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grille 50 mm
+      Cell Size: 0.05
+      Plane Cell Count: 20
+      Enabled: true
+      Reference Frame: base_p09
+    - Class: rviz_default_plugins/TF
+      Name: P09 et caméras
+      Enabled: true
+      Frame Timeout: 2
+      Frames:
+        All Enabled: true
+      Marker Scale: 0.12
+      Show Axes: true
+      Show Names: true
+      Show Arrows: true
+    - Class: rviz_default_plugins/Image
+      Name: top/image_raw
+      Enabled: true
+      Topic:
+        Value: /orthoalign/top/image_raw
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: side/image_raw
+      Enabled: true
+      Topic:
+        Value: /orthoalign/side/image_raw
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: debug/overlay
+      Enabled: true
+      Topic:
+        Value: /orthoalign/debug/overlay
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.05
+      Focal Point: {X: -0.20, Y: 0.0, Z: 0.05}
+      Pitch: 0.45
+      Yaw: 4.9
+Window Geometry:
+  Width: 1360
+  Height: 820

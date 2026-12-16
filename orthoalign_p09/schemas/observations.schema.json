@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orthoalign/schemas/observations.schema.json",
+  "title": "observations.json (M1 producteur, GT)",
+  "description": "source='GT' réservé aux essais indiqués ; l'instance_id est distinct du rôle mécanique (jamais de rôle T01/T02 dans ce fichier). PNG binaires de la taille de la vue (vérifié par le code).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pair_id",
+    "calibration_id",
+    "status",
+    "model_id",
+    "source",
+    "views"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "pair_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "calibration_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "enum": [
+        "GT",
+        "MODEL"
+      ]
+    },
+    "views": {
+      "type": "object",
+      "required": [
+        "Top",
+        "Side"
+      ],
+      "properties": {
+        "Top": {
+          "type": "object",
+          "required": [
+            "instances"
+          ],
+          "properties": {
+            "instances": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class_id",
+                  "score",
+                  "bbox_xyxy_px",
+                  "mask_png",
+                  "instance_id"
+                ],
+                "properties": {
+                  "class_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "bbox_xyxy_px": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "mask_png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "not": {
+                      "pattern": "^(/|[A-Za-z]:)"
+                    }
+                  },
+                  "instance_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Side": {
+          "type": "object",
+          "required": [
+            "instances"
+          ],
+          "properties": {
+            "instances": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class_id",
+                  "score",
+                  "bbox_xyxy_px",
+                  "mask_png",
+                  "instance_id"
+                ],
+                "properties": {
+                  "class_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "bbox_xyxy_px": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "mask_png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "not": {
+                      "pattern": "^(/|[A-Za-z]:)"
+                    }
+                  },
+                  "instance_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

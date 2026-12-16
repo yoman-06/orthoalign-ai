@@ -6,6 +6,7 @@ Flow (trial = one action goal):
   STOP  : motors stopped (confirmed), state STOPPED, START resumes with a new plan
   RESET : motors homed, trial cancelled
 """
+import importlib
 import queue
 import time
 import numpy as np
@@ -22,6 +23,7 @@ from orthoalign_interfaces.msg import OrthoError, Pose6D, Plan6D
 from orthoalign_interfaces.srv import CheckPlan, Decision
 from .qos import RELIABLE_QOS
 from . import planning as pl
+from . import hardcoded_plan as hp
 
 
 def arr_to_pose(a, stamp):
@@ -55,6 +57,7 @@ class AlignmentNode(Node):
         P('settle_time_s', 0.5)
         P('decision_timeout_s', 300.0)
         P('require_sim_check', False)   # set true once the digital twin serves /sim/check_plan
+        P('use_hardcoded_plan', True)   # true : utilise hardcoded_plan.py (pas de calcul image)
         P('service_timeout_s', 3.0)
 
         g = self.get_parameter
@@ -64,6 +67,7 @@ class AlignmentNode(Node):
         self.limits = np.array([g('limit_trans_m').value] * 3 + [g('limit_rot_rad').value] * 3)
         self.tol_px = g('tolerance_px').value
         self.tol_rad = np.deg2rad(g('tolerance_deg').value)
+        self.use_hardcoded_plan = bool(g('use_hardcoded_plan').value)
 
         self.err = None
         self.err_t = 0.0
@@ -227,6 +231,8 @@ class AlignmentNode(Node):
                 return ev
 
     def run(self, gh, trial_id, max_it):
+        if self.use_hardcoded_plan:
+            return self.run_hardcoded(gh, trial_id, max_it)
         # --- PLANNING
         self.set_state('PLANNING')
         e, reason, k = self.wait_fresh_error(gh)
@@ -323,6 +329,98 @@ class AlignmentNode(Node):
             gh.publish_feedback(fb)
         self.reason = 'residual error after max iterations'
         return 'REJECTED'
+
+    def run_hardcoded(self, gh, trial_id, max_it):
+        """Mode démo : envoie directement la cible de hardcoded_plan.py."""
+        del max_it
+        try:
+            importlib.reload(hp)  # permet de modifier hardcoded_plan.py sans redémarrer
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(f'hardcoded_plan.py invalide, anciennes valeurs gardees : {exc}')
+        # --- PLANNING (cible codée en dur, sans mesure image)
+        self.set_state('PLANNING')
+        current = np.array(self.pose if self.pose is not None else [0.0] * 6, float)
+        target = np.array(hp.target_pose_rad_m(), float)
+        count = max(1, int(hp.STEP_COUNT))
+        steps = [current + (target - current) * (i + 1) / count for i in range(count)]
+        steps[-1] = target.copy()
+
+        now = self.get_clock().now().to_msg()
+        plan = Plan6D()
+        plan.header.stamp, plan.trial_id = now, trial_id
+        plan.target = arr_to_pose(target, now)
+        plan.steps = [arr_to_pose(step, now) for step in steps]
+        self.pub_plan.publish(plan)
+        t = hp.TARGET_POSE_MM_DEG
+        self.get_logger().info(
+            'Plan code en dur : x=%.2f mm y=%.2f mm z=%.2f mm '
+            'roll=%.2f deg pitch=%.2f deg yaw=%.2f deg'
+            % (t.get('x', 0.0), t.get('y', 0.0), t.get('z', 0.0),
+               t.get('roll', 0.0), t.get('pitch', 0.0), t.get('yaw', 0.0))
+        )
+        # Laisse le gateway recevoir le plan avant WAIT_DECISION.
+        time.sleep(0.05)
+
+        # --- CHECKING (même logique que le mode réel ; service optionnel)
+        self.set_state('CHECKING')
+        r = self.call(self.cli_check, CheckPlan.Request(plan=plan))
+        if r is None:
+            if self.get_parameter('require_sim_check').value:
+                self.reason = 'digital twin unavailable'
+                return 'REJECTED'
+            self.get_logger().warn('digital twin check skipped (service unavailable)')
+        elif not r.ok:
+            self.reason = f'twin check failed: {r.message}'
+            return 'REJECTED'
+
+        # --- WAIT_DECISION (WF2)
+        self.set_state('WAIT_DECISION')
+        t0 = time.monotonic()
+        while True:
+            k = self.poll_interrupt(gh)
+            if k:
+                return self.on_interrupt(k)
+            try:
+                d = self.dec_q.get(timeout=0.1)
+                break
+            except queue.Empty:
+                if time.monotonic() - t0 > self.get_parameter('decision_timeout_s').value:
+                    self.reason = 'decision timeout'
+                    return 'REJECTED'
+        if d == 'REJETER':
+            self.reason = 'rejected by operator'
+            return 'REJECTED'
+        if d == 'ANNULER':
+            self.reason = 'cancelled by operator'
+            return 'CANCELLED'
+
+        # --- EXECUTING : envoi des pas codés en dur
+        self.set_state('EXECUTING')
+        previous = current.copy()
+        for it, pose in enumerate(steps, start=1):
+            k = self.poll_interrupt(gh)
+            if k:
+                return self.on_interrupt(k)
+            stamp = self.get_clock().now().to_msg()
+            self.pub_cmd.publish(arr_to_pose(pose, stamp))
+            k = self.sleep_poll(gh, float(hp.STEP_INTERVAL_S))
+            if k:
+                return self.on_interrupt(k)
+
+            actual = np.array(self.pose, float) if self.pose is not None else pose
+            fb = Align.Feedback()
+            fb.cycle_id, fb.iteration, fb.state = it, it, self.state
+            fb_stamp = self.get_clock().now().to_msg()
+            fb.target_position = arr_to_pose(target, fb_stamp)
+            fb.commanded_movement = arr_to_pose(pose - previous, fb_stamp)
+            fb.actual_position = arr_to_pose(actual, fb_stamp)
+            fb.execution_status = 'OK'
+            self.last = self.err
+            gh.publish_feedback(fb)
+            previous = pose.copy()
+
+        self.reason = 'plan code en dur execute'
+        return 'ALIGNED'
 
     def finish(self, gh, outcome):
         res = Align.Result()

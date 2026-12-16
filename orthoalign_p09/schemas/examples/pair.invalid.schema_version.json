@@ -1,0 +1,138 @@
+{
+  "calibration_id": "SYN-MANIFEST-67467b28d09a",
+  "clock": {
+    "period_ns": 33333333,
+    "type": "SIMULATED"
+  },
+  "pair_id": "s00003",
+  "pixel_domain": "undistorted",
+  "provenance": {
+    "clean_manifest_sha256": "67467b28d09a1f5198fef0734e20bea28d58a4bac694e71c369b4e41558426c0",
+    "fixture": true,
+    "pixel_convention": "corner (centre = i+0.5)"
+  },
+  "schema_version": "2.0",
+  "source": "SYN",
+  "stable": true,
+  "status": "SYN_FIXTURE_GT",
+  "views": {
+    "Side": {
+      "B_T_C": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -0.29971825926406
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          -0.35000000000000003
+        ],
+        [
+          0.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "D": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "K": [
+        [
+          453.62891727641784,
+          0.0,
+          320.0
+        ],
+        [
+          0.0,
+          453.4715279210831,
+          180.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "camera_id": "SYN_SIDE",
+      "image": "data/SYN/clean/images/test/s00003_side.jpg",
+      "size_px": [
+        640,
+        360
+      ],
+      "timestamp_ns": 1000000000
+    },
+    "Top": {
+      "B_T_C": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -0.29971825926406
+        ],
+        [
+          0.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          0.35
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "D": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "K": [
+        [
+          453.62891727641784,
+          0.0,
+          320.0
+        ],
+        [
+          0.0,
+          453.4715279210831,
+          180.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "camera_id": "SYN_TOP",
+      "image": "data/SYN/clean/images/test/s00003_top.jpg",
+      "size_px": [
+        640,
+        360
+      ],
+      "timestamp_ns": 1000000000
+    }
+  }
+}

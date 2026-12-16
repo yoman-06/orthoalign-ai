@@ -1,0 +1,66 @@
+{
+  "calibration_id": "SYN-C920-PILOT",
+  "model_id": "best.pt:3abef529d20c",
+  "pair_id": "test_0001",
+  "schema_version": "1.0",
+  "source": "MODEL",
+  "status": "MODEL_RUN",
+  "views": {
+    "Side": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            493.50408935546875,
+            225.2430877685547,
+            819.0966186523438,
+            296.04608154296875
+          ],
+          "class_id": 1,
+          "instance_id": 1,
+          "mask_png": "runs/20261215_144424_96294577/masques_yolo/side_inst1.png",
+          "score": 0.9752
+        },
+        {
+          "bbox_xyxy_px": [
+            181.0625762939453,
+            226.05258178710938,
+            484.24176025390625,
+            301.8307800292969
+          ],
+          "class_id": 1,
+          "instance_id": 2,
+          "mask_png": "runs/20261215_144424_96294577/masques_yolo/side_inst2.png",
+          "score": 0.97021
+        }
+      ]
+    },
+    "Top": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            172.71383666992188,
+            241.23980712890625,
+            476.05108642578125,
+            307.82611083984375
+          ],
+          "class_id": 1,
+          "instance_id": 1,
+          "mask_png": "runs/20261215_144424_96294577/masques_yolo/top_inst1.png",
+          "score": 0.96523
+        },
+        {
+          "bbox_xyxy_px": [
+            481.9568176269531,
+            242.8803253173828,
+            804.7662353515625,
+            304.4911193847656
+          ],
+          "class_id": 1,
+          "instance_id": 2,
+          "mask_png": "runs/20261215_144424_96294577/masques_yolo/top_inst2.png",
+          "score": 0.96031
+        }
+      ]
+    }
+  }
+}

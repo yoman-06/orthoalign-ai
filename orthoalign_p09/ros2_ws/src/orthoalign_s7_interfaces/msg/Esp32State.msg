@@ -1,0 +1,9 @@
+std_msgs/Header header
+bool connected
+bool simulated
+bool armed
+bool busy
+int32 s7_us
+float64 s7_mm
+float64 carriage_max_mm
+string detail

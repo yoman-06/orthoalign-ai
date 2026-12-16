@@ -1,0 +1,15 @@
+float64 s7_current_mm
+bool s7_verified
+string refresh_of
+---
+bool success
+string status
+string reason
+string run_id
+string run_path
+string action
+bool admissible
+bool poses_valid
+geometry_msgs/PoseStamped t01
+geometry_msgs/PoseStamped t02
+string command_json

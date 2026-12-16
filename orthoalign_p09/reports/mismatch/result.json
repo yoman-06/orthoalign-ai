@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "train_0013",
+  "calibration_id": "SYN-C920-PILOT",
+  "source": "SYN",
+  "class_id": null,
+  "refined_by": "NONE_PASSTHROUGH",
+  "status": "REJECTED",
+  "initial": null,
+  "refined": null,
+  "residual_px": null,
+  "observability": null,
+  "reason": "TYPE_INVALID, TYPE_INVALID:CLASS_DISPARITY",
+  "B_T_P": null,
+  "B_T_P_star": null,
+  "delta_t_B_m": null,
+  "delta_R_B": null
+}

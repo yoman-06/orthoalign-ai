@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "train_0013",
+  "calibration_id": "SYN-C920-PILOT",
+  "status": "HOLD",
+  "source": "SYN",
+  "sequence": 1,
+  "frame": "B",
+  "units": [
+    "m",
+    "rad"
+  ],
+  "action": "HOLD",
+  "target": null,
+  "expires_ns": 701104590083,
+  "admissible": false,
+  "reason": "TYPE_INVALID, TYPE_INVALID:CLASS_DISPARITY",
+  "physical_emission_allowed": false,
+  "advisory": null
+}

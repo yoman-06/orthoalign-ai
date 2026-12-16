@@ -1,0 +1,42 @@
+{
+  "calibration_id": "SYN-RGB350",
+  "model_id": "best.pt:3abef529d20c",
+  "pair_id": "rgb00",
+  "schema_version": "1.0",
+  "source": "MODEL",
+  "status": "MODEL_RUN",
+  "views": {
+    "Side": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            616.2350463867188,
+            246.86813354492188,
+            792.5253295898438,
+            289.26885986328125
+          ],
+          "class_id": 0,
+          "instance_id": 1,
+          "mask_png": "runs/20261215_144612_0c71aaff/masques_yolo/side_inst1.png",
+          "score": 0.82837
+        }
+      ]
+    },
+    "Top": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            608.911865234375,
+            290.3289794921875,
+            781.8299560546875,
+            326.5752868652344
+          ],
+          "class_id": 0,
+          "instance_id": 1,
+          "mask_png": "runs/20261215_144612_0c71aaff/masques_yolo/top_inst1.png",
+          "score": 0.55676
+        }
+      ]
+    }
+  }
+}

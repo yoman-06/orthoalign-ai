@@ -1,0 +1,652 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Paire M2 \u00e9talonn\u00e9e ou paire simul\u00e9e M1/M3",
+  "if": {
+    "anyOf": [
+      {
+        "required": [
+          "calibration_fingerprint"
+        ]
+      },
+      {
+        "properties": {
+          "calibration_id": {
+            "pattern": "^rigcal-"
+          }
+        }
+      }
+    ]
+  },
+  "then": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://orthoalign.local/schemas/pair.schema.json",
+    "title": "pair.json - paire d'images Top/Side synchronis\u00e9e (M2)",
+    "type": "object",
+    "required": [
+      "schema_version",
+      "pair_id",
+      "calibration_id",
+      "calibration_fingerprint",
+      "status",
+      "source",
+      "stable",
+      "pixel_domain",
+      "clock",
+      "views"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schema_version": {
+        "const": "1.0"
+      },
+      "pair_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "calibration_id": {
+        "type": "string",
+        "pattern": "^rigcal-[0-9a-f]{12}$"
+      },
+      "calibration_fingerprint": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "OK",
+          "SYN"
+        ]
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "REAL",
+          "SYN"
+        ]
+      },
+      "stable": {
+        "type": "boolean"
+      },
+      "pixel_domain": {
+        "type": "string",
+        "enum": [
+          "undistorted",
+          "raw"
+        ]
+      },
+      "clock": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CLOCK_MONOTONIC",
+              "simulated"
+            ]
+          },
+          "origin_ns": {
+            "type": "integer"
+          }
+        }
+      },
+      "sync": {
+        "type": "object",
+        "properties": {
+          "dt_ns": {
+            "type": "integer"
+          },
+          "max_dt_ns": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "views": {
+        "type": "object",
+        "required": [
+          "Top",
+          "Side"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "Top": {
+            "$ref": "#/$defs/view"
+          },
+          "Side": {
+            "$ref": "#/$defs/view"
+          }
+        }
+      }
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "source": {
+              "const": "SYN"
+            }
+          },
+          "required": [
+            "source"
+          ]
+        },
+        "then": {
+          "properties": {
+            "status": {
+              "const": "SYN"
+            },
+            "clock": {
+              "properties": {
+                "kind": {
+                  "const": "simulated"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "source": {
+              "const": "REAL"
+            }
+          },
+          "required": [
+            "source"
+          ]
+        },
+        "then": {
+          "properties": {
+            "status": {
+              "const": "OK"
+            },
+            "clock": {
+              "properties": {
+                "kind": {
+                  "const": "CLOCK_MONOTONIC"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "pixel_domain": {
+              "const": "undistorted"
+            }
+          },
+          "required": [
+            "pixel_domain"
+          ]
+        },
+        "then": {
+          "properties": {
+            "views": {
+              "properties": {
+                "Top": {
+                  "properties": {
+                    "D": {
+                      "items": {
+                        "const": 0
+                      }
+                    }
+                  }
+                },
+                "Side": {
+                  "properties": {
+                    "D": {
+                      "items": {
+                        "const": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "$defs": {
+      "num": {
+        "type": "number"
+      },
+      "row3": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "number"
+        }
+      },
+      "row4": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "items": {
+          "type": "number"
+        }
+      },
+      "matrix3": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/row3"
+          },
+          {
+            "$ref": "#/$defs/row3"
+          },
+          {
+            "const": [
+              0,
+              0,
+              1
+            ]
+          }
+        ],
+        "items": false
+      },
+      "matrix4": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/row4"
+          },
+          {
+            "$ref": "#/$defs/row4"
+          },
+          {
+            "$ref": "#/$defs/row4"
+          },
+          {
+            "const": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        ],
+        "items": false
+      },
+      "view": {
+        "type": "object",
+        "required": [
+          "image",
+          "size_px",
+          "timestamp_ns",
+          "K",
+          "D",
+          "B_T_C",
+          "camera_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "^/"
+            }
+          },
+          "size_px": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "timestamp_ns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "K": {
+            "$ref": "#/$defs/matrix3"
+          },
+          "D": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 8,
+            "items": {
+              "type": "number"
+            }
+          },
+          "B_T_C": {
+            "$ref": "#/$defs/matrix4"
+          },
+          "camera_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "crop_origin_px": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "valid_roi_px": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "orthoalign/schemas/pair.schema.json",
+    "title": "pair.json (M1 producteur)",
+    "description": "Enveloppe commune propos\u00e9e (schemas absents). Chemins relatifs \u00e0 la racine du d\u00e9p\u00f4t. SO(3)/det=+1 v\u00e9rifi\u00e9s par le code (geometry.project.as_T), non exprimables en JSON Schema. Nombres finis uniquement (allow_nan=False).",
+    "type": "object",
+    "required": [
+      "schema_version",
+      "pair_id",
+      "calibration_id",
+      "status",
+      "source",
+      "stable",
+      "pixel_domain",
+      "views"
+    ],
+    "properties": {
+      "schema_version": {
+        "const": "1.0"
+      },
+      "pair_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "calibration_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "status": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "stable": {
+        "type": "boolean"
+      },
+      "pixel_domain": {
+        "enum": [
+          "undistorted",
+          "raw"
+        ]
+      },
+      "clock": {
+        "type": "object",
+        "required": [
+          "type",
+          "period_ns"
+        ],
+        "properties": {
+          "type": {
+            "const": "SIMULATED"
+          },
+          "period_ns": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "views": {
+        "type": "object",
+        "required": [
+          "Top",
+          "Side"
+        ],
+        "properties": {
+          "Top": {
+            "type": "object",
+            "required": [
+              "image",
+              "size_px",
+              "timestamp_ns",
+              "K",
+              "D",
+              "B_T_C",
+              "camera_id"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "not": {
+                  "pattern": "^(/|[A-Za-z]:)"
+                }
+              },
+              "size_px": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "timestamp_ns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "K": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "D": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "B_T_C": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "prefixItems": [
+                  true,
+                  true,
+                  true,
+                  {
+                    "const": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ]
+                  }
+                ]
+              },
+              "camera_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "Side": {
+            "type": "object",
+            "required": [
+              "image",
+              "size_px",
+              "timestamp_ns",
+              "K",
+              "D",
+              "B_T_C",
+              "camera_id"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "not": {
+                  "pattern": "^(/|[A-Za-z]:)"
+                }
+              },
+              "size_px": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "timestamp_ns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "K": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "D": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "B_T_C": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "prefixItems": [
+                  true,
+                  true,
+                  true,
+                  {
+                    "const": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ]
+                  }
+                ]
+              },
+              "camera_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "source": {
+              "const": "SYN"
+            }
+          },
+          "required": [
+            "source"
+          ]
+        },
+        "then": {
+          "required": [
+            "clock"
+          ]
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "pixel_domain": {
+              "const": "undistorted"
+            }
+          },
+          "required": [
+            "pixel_domain"
+          ]
+        },
+        "then": {
+          "properties": {
+            "views": {
+              "properties": {
+                "Top": {
+                  "properties": {
+                    "D": {
+                      "items": {
+                        "const": 0
+                      }
+                    }
+                  }
+                },
+                "Side": {
+                  "properties": {
+                    "D": {
+                      "items": {
+                        "const": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

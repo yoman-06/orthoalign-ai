@@ -27,6 +27,20 @@ Avec `perception:=pipeline`, la mesure se demande explicitement
 prend ~85 s. Voir `docs/integration_pipeline.md`.
 Etat detaille, ce qui est verifie et ce qui bloque : `docs/etat_du_projet.md`.
 
+## Démo avec mesures codées en dur (sans calcul image)
+
+Le fichier `src/orthoalign_core/orthoalign_core/hardcoded_plan.py` contient la
+cible envoyée à l'hexapode et les informations affichées par le digital twin :
+
+- `TARGET_POSE_MM_DEG` : pose absolue finale (mm, degrés) ;
+- `STEP_COUNT` / `STEP_INTERVAL_S` : nombre de pas et délai entre les pas ;
+- `AI_*` : modèle, confiance et textes affichés dans l'interface.
+
+Le mode est activé par `use_hardcoded_plan: true` dans
+`src/orthoalign_core/config/params.yaml`. Les modifications du fichier sont
+rechargées à chaud : elles s'appliquent à la session suivante et au prochain
+rafraîchissement du twin.
+
 ## Assembly-day checks
     ros2 service call /hexapod/home std_srvs/srv/Trigger
     ros2 topic pub --once /hexapod/servo_raw std_msgs/msg/Float64MultiArray "{data: [2, 1600]}"

@@ -1,0 +1,107 @@
+{
+  "CAD": {
+    "rails_P03_W_x_mm": [
+      -142,
+      14
+    ],
+    "rails_center_y_mm": [
+      -40,
+      40
+    ],
+    "P04_W_bbox_mm": [
+      [
+        -132,
+        -55,
+        51
+      ],
+      [
+        -52,
+        55,
+        68
+      ]
+    ],
+    "P25_W_bbox_mm": [
+      [
+        -76,
+        -70,
+        96
+      ],
+      [
+        -68,
+        70,
+        236
+      ]
+    ],
+    "P06_link_bbox_dimensions_mm": [
+      54,
+      9,
+      4
+    ],
+    "P07_crank_radius_mm": 12,
+    "P06_pivot_spacing_mm": 45,
+    "assumed_sweep_deg": 49.5
+  },
+  "mechanical_dofs": [
+    "X"
+  ],
+  "fixed": [
+    "Y",
+    "Z",
+    "roll après serrage",
+    "pitch",
+    "yaw"
+  ],
+  "mount_roll_deg": [
+    0,
+    180
+  ],
+  "M3T_free_directions_rotation_then_translation": [
+    0,
+    0,
+    0,
+    1,
+    0,
+    0
+  ],
+  "S7_design": {
+    "actuator": "MG90S_translation",
+    "pca_channel_zero_based": 6,
+    "implemented_in_six_channel_sketch": true,
+    "mechanism": "palonnier-bielle-coulisseau du STEP"
+  },
+  "real": {
+    "status": "PWM_ENDPOINTS_TESTED",
+    "x_min_m": 0,
+    "x_max_m": null,
+    "z_min_m": 0,
+    "z_max_m": 0,
+    "S7_channel_verified": true,
+    "S7_us_to_x_table_both_directions": null,
+    "home_or_feedback": null,
+    "repeatability_m": null,
+    "braking_clearance_m": null,
+    "course_verified": false
+  },
+  "status": "S7_PWM_TESTED_TRAVEL_ESTIMATED",
+  "P04_full_support_geometric_dx_only_mm": [
+    -10,
+    66
+  ],
+  "warning": "Estimation pour palonnier-bielle. Mesurer le zéro réel et la course avant toute émission Jetson.",
+  "CARRIAGE_MAX_MM": 10.074385,
+  "X": {
+    "enabled": true,
+    "channel": 6,
+    "direction": "+X",
+    "zero_us": 1500,
+    "max_us_at_forward_end": 950,
+    "pwm_bounds_us": [
+      950,
+      1500
+    ]
+  },
+  "Z": {
+    "enabled": false,
+    "fixed": true
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "status": "DESIGN",
+  "source": null,
+  "calibration_id": null,
+  "fingerprint": null,
+  "physical_use_allowed": false,
+  "cameras": {
+    "Top": {
+      "camera_id": null,
+      "size_px": null,
+      "K": null,
+      "D": null,
+      "B_T_C": null
+    },
+    "Side": {
+      "camera_id": null,
+      "size_px": null,
+      "K": null,
+      "D": null,
+      "B_T_C": null
+    }
+  },
+  "design_reference": {
+    "B_T_Ct_cv": [
+      [
+        1,
+        0,
+        0,
+        -0.29971825926406
+      ],
+      [
+        0,
+        -1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        -1,
+        0.35
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ]
+    ],
+    "B_T_Cs_cv": [
+      [
+        1,
+        0,
+        0,
+        -0.29971825926406
+      ],
+      [
+        0,
+        0,
+        1,
+        -0.35
+      ],
+      [
+        0,
+        -1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ]
+    ],
+    "usage": "coh\u00e9rence et simulation uniquement"
+  },
+  "validation": null,
+  "note": "Aucune mesure r\u00e9elle : K, D, B_T_C = null interdisent rayons et pair.json r\u00e9els."
+}

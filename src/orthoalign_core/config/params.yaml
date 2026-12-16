@@ -32,6 +32,7 @@ alignment_node:
     settle_time_s: 0.5
     decision_timeout_s: 300.0
     require_sim_check: false    # true once the twin serves /sim/check_plan
+    use_hardcoded_plan: true    # plan demo : cible dans orthoalign_core/hardcoded_plan.py
 panel_node:
   ros__parameters:
     port: /dev/esp32_panel

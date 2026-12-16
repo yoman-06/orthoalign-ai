@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orthoalign/schemas/candidates.schema.json",
+  "title": "candidates.json (M3 producteur)",
+  "description": "Hypothèses concurrentes ordonnées (rang 1 = meilleur score). Matrices en mètres, lignes. SO(3)/det vérifiés par le code. hypotheses peut être vide (rejet, TYPE_INVALID) : le motif est alors dans reason.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pair_id",
+    "calibration_id",
+    "status",
+    "class_id",
+    "hypotheses",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "pair_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "calibration_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "OK",
+        "HOLD",
+        "TYPE_INVALID",
+        "REJECTED"
+      ]
+    },
+    "class_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 2
+    },
+    "reason": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "executable": {
+      "const": false
+    },
+    "hypotheses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "mount_deg",
+          "B_T_F1",
+          "B_T_F2",
+          "score",
+          "iou_by_view",
+          "visibility",
+          "ambiguity"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "mount_deg": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "enum": [
+                0,
+                180
+              ]
+            }
+          },
+          "B_T_F1": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            "prefixItems": [
+              true,
+              true,
+              true,
+              {
+                "const": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            ]
+          },
+          "B_T_F2": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            "prefixItems": [
+              true,
+              true,
+              true,
+              {
+                "const": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            ]
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "iou_by_view": {
+            "type": "object",
+            "required": [
+              "Top",
+              "Side"
+            ],
+            "properties": {
+              "Top": {
+                "type": "object",
+                "required": [
+                  "F1",
+                  "F2"
+                ],
+                "properties": {
+                  "F1": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "F2": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "Side": {
+                "type": "object",
+                "required": [
+                  "F1",
+                  "F2"
+                ],
+                "properties": {
+                  "F1": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "F2": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          },
+          "visibility": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "Top",
+                  "Side"
+                ],
+                "properties": {
+                  "Top": {
+                    "type": "object",
+                    "required": [
+                      "F1",
+                      "F2"
+                    ],
+                    "properties": {
+                      "F1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "F2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  "Side": {
+                    "type": "object",
+                    "required": [
+                      "F1",
+                      "F2"
+                    ],
+                    "properties": {
+                      "F1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "F2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ambiguity": {
+            "type": "object",
+            "required": [
+              "margin_to_best_distinct",
+              "flags"
+            ],
+            "properties": {
+              "margin_to_best_distinct": {
+                "type": "number"
+              },
+              "flags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "reason": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "hypotheses": {
+            "minItems": 1
+          },
+          "class_id": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "TYPE_INVALID",
+              "REJECTED"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

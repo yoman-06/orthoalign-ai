@@ -1,0 +1,14 @@
+<package format="3">
+  <name>orthoalign_s7_interfaces</name>
+  <version>1.0.0</version>
+  <description>Contrats ROS 2 pour le banc P09 S7</description>
+  <maintainer email="maintainer@example.org">OrthoAlign</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

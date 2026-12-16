@@ -1,0 +1,5 @@
+{"top_device": null, "side_device": null, "top_serial": null, "side_serial": null,
+ "controls": {"focus_automatic_continuous": 0, "focus_absolute": null, "auto_exposure": 1,
+              "exposure_time_absolute": null, "gain": null, "white_balance_automatic": 0,
+              "white_balance_temperature": null, "exposure_dynamic_framerate": 0},
+ "max_dt_ns": 300000000, "max_age_ns": null, "max_jump_ns": null, "sharpness_min": null, "motion_max_px": null}

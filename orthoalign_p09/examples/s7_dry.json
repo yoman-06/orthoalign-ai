@@ -1,0 +1,7 @@
+{
+  "schema_version":"1.0", "pair_id":"example", "calibration_id":"SYN",
+  "status":"SYN", "source":"SYN", "sequence":1, "frame":"B", "units":["m","rad"],
+  "action":"CARRIAGE_X", "target":{"delta_X_B_m":0.001},
+  "expires_ns":0, "admissible":true, "physical_emission_allowed":false,
+  "reason":"Simulation uniquement"
+}

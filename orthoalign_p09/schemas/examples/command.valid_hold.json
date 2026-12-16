@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "SYN_t",
+  "calibration_id": "SYN",
+  "status": "HOLD",
+  "source": "SYN",
+  "sequence": 1,
+  "frame": "B",
+  "units": [
+    "m",
+    "rad"
+  ],
+  "action": "HOLD",
+  "target": null,
+  "expires_ns": 3000000000,
+  "admissible": false,
+  "reason": "donn\u00e9es p\u00e9rim\u00e9es",
+  "physical_emission_allowed": false,
+  "advisory": null
+}

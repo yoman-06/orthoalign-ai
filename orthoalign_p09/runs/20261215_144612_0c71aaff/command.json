@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "rgb00",
+  "calibration_id": "SYN-RGB350",
+  "status": "HOLD",
+  "source": "SYN",
+  "sequence": 1,
+  "frame": "B",
+  "units": [
+    "m",
+    "rad"
+  ],
+  "action": "HOLD",
+  "target": null,
+  "expires_ns": 29526078246408,
+  "admissible": false,
+  "reason": "REJECTED, INSTANCE_COUNT:Top:1, INSTANCE_COUNT:Side:1",
+  "physical_emission_allowed": false,
+  "advisory": null
+}

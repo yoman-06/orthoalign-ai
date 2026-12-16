@@ -1,0 +1,61 @@
+{
+  "association": {
+    "ambiguous": false,
+    "pairing_cost_m": [
+      0.005249223846151103,
+      0.15643559507975113
+    ],
+    "ratio": 0.033555175492349036,
+    "x_separation_m": 0.08139465859805689
+  },
+  "calibration_id": "SYN-C920-PILOT",
+  "class_id": null,
+  "executable": false,
+  "hypotheses": [],
+  "inputs": {
+    "model_id": "GT_PILOT",
+    "observations_source": "GT"
+  },
+  "pair_id": "train_0013",
+  "params": {
+    "f_low": 4,
+    "f_mid": 2,
+    "k_out": 8,
+    "max_evals_refine": 90,
+    "n_rand_rot": 24,
+    "refine_full_n": 1,
+    "roll_samples": 12,
+    "seed": 7,
+    "stability_draws": 3,
+    "top_n": 4
+  },
+  "reason": [
+    "TYPE_INVALID:CLASS_DISPARITY"
+  ],
+  "roles": {
+    "Side": {
+      "F1": 1,
+      "F2": 2
+    },
+    "Top": {
+      "F1": 1,
+      "F2": 2
+    }
+  },
+  "schema_version": "1.0",
+  "status": "TYPE_INVALID",
+  "timing": {
+    "associate": {
+      "calls": 1,
+      "cpu_s": 0.0086,
+      "gpu_s": null,
+      "wall_s": 0.0086
+    },
+    "load": {
+      "calls": 1,
+      "cpu_s": 0.0277,
+      "gpu_s": null,
+      "wall_s": 0.0277
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orthoalign.local/schemas/command.schema.json",
+  "title": "command.json - proposition de consigne HORS LIGNE (M4)",
+  "type": "object",
+  "required": ["schema_version", "pair_id", "calibration_id", "status", "source", "sequence", "frame", "units",
+               "action", "target", "expires_ns", "admissible", "reason", "physical_emission_allowed"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "pair_id": {"type": "string", "minLength": 1},
+    "calibration_id": {"type": "string", "minLength": 1},
+    "status": {"type": "string", "enum": ["PROPOSAL", "SYN", "HOLD"]},
+    "source": {"type": "string", "enum": ["REAL", "SYN"]},
+    "sequence": {"type": "integer", "minimum": 0},
+    "frame": {"const": "B"},
+    "units": {"const": ["m", "rad"]},
+    "action": {"type": "string", "enum": ["HOLD", "CARRIAGE_X", "P11", "DONE"]},
+    "target": {"oneOf": [{"type": "null"}, {"type": "object"}]},
+    "expires_ns": {"type": "integer", "minimum": 0},
+    "admissible": {"type": "boolean"},
+    "reason": {"type": "string", "minLength": 1},
+    "physical_emission_allowed": {"const": false},
+    "advisory": {"type": ["object", "null"]}
+  },
+  "allOf": [
+    {"if": {"properties": {"action": {"const": "HOLD"}}, "required": ["action"]},
+     "then": {"properties": {"target": {"type": "null"}, "admissible": {"const": false}, "status": {"const": "HOLD"}}}},
+    {"if": {"properties": {"action": {"const": "DONE"}}, "required": ["action"]},
+     "then": {"properties": {"target": {"type": "null"}}}},
+    {"if": {"properties": {"action": {"const": "CARRIAGE_X"}}, "required": ["action"]},
+     "then": {"properties": {"target": {"type": "object", "required": ["delta_X_B_m"], "properties": {"delta_X_B_m": {"type": "number"}}}}}},
+    {"if": {"properties": {"action": {"const": "P11"}}, "required": ["action"]},
+     "then": {"properties": {"target": {"type": "object", "required": ["B_T_P_target", "horn_delta_deg_by_servo"]}}}},
+    {"if": {"properties": {"source": {"const": "SYN"}}, "required": ["source"]},
+     "then": {"properties": {"status": {"enum": ["SYN", "HOLD"]}}}}
+  ]
+}

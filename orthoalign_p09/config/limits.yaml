@@ -1,0 +1,105 @@
+{
+  "source": "Geometrie.h version centresPaires 150/270/30 ; Banc(1).h ; 05_Dimensionnement ; zones confirmées par Mounir.",
+  "fw_ik_mm_deg": {
+    "A": 12,
+    "L": 121.027,
+    "RP": 60,
+    "RB": 72,
+    "B": 9,
+    "H": 10,
+    "D0_deg": -60,
+    "pair_centres_deg": [
+      150,
+      270,
+      30
+    ],
+    "base_half_split_deg": 15,
+    "platform_half_split_deg": 45,
+    "alternating_geometric_m": [
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1
+    ],
+    "pose_basis": "tr=[hauteur()-X,-Y,Z], R=Rz(yaw) Ry(-pitch) Rx(-roll), entrées firmware mm/deg",
+    "max_abs_ratio": 0.985,
+    "max_condition_F": 40,
+    "max_rod_length_error_mm": 1e-06
+  },
+  "fw_pwm": {
+    "PCA9685": 64,
+    "OE": 23,
+    "AU": 27,
+    "period_us": 20000,
+    "calibration_anchor_deg": [
+      45,
+      90,
+      135
+    ],
+    "soft_deg": [
+      47,
+      133
+    ],
+    "absolute_pulse_envelope_us": [
+      500,
+      2500
+    ]
+  },
+  "mapping": [
+    {
+      "servo": "S0",
+      "channel": 0,
+      "zone": "rouge",
+      "blender_leg_by_geometric_correspondence": 2
+    },
+    {
+      "servo": "S1",
+      "channel": 1,
+      "zone": "rouge",
+      "blender_leg_by_geometric_correspondence": 3
+    },
+    {
+      "servo": "S2",
+      "channel": 2,
+      "zone": "jaune P08",
+      "blender_leg_by_geometric_correspondence": 4
+    },
+    {
+      "servo": "S3",
+      "channel": 3,
+      "zone": "jaune P08",
+      "blender_leg_by_geometric_correspondence": 5
+    },
+    {
+      "servo": "S4",
+      "channel": 4,
+      "zone": "bleue",
+      "blender_leg_by_geometric_correspondence": 0
+    },
+    {
+      "servo": "S5",
+      "channel": 5,
+      "zone": "bleue",
+      "blender_leg_by_geometric_correspondence": 1
+    },
+    {
+      "servo": "S7",
+      "channel": 6,
+      "zone": "chariot X",
+      "status": "CH6 intégré, course à mesurer"
+    }
+  ],
+  "collision": "Test carter P31/P32 commenté dans Geometrie.h ; aucune certification de non-contact P08.",
+  "real": {
+    "status": "TO_MEASURE_ON_BENCH",
+    "measured_home_us_polarities_and_stops": null,
+    "physical_channel_order": null,
+    "collision_limits": null,
+    "settling_threshold": null,
+    "commissioned_control_envelope": null
+  },
+  "motion_enabled": false,
+  "status": "FIRMWARE_BASELINE et affectation S7 de conception"
+}

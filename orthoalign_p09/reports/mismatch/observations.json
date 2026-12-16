@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "train_0013",
+  "calibration_id": "SYN-C920-PILOT",
+  "source": "GT",
+  "status": "SYN_GT",
+  "model_id": "GT_PILOT",
+  "views": {
+    "Top": {
+      "instances": [
+        {
+          "instance_id": 1,
+          "class_id": 1,
+          "mask_png": "data/demo/mismatch/train_0013_top_T01.png",
+          "score": 1.0,
+          "bbox_xyxy_px": [
+            166,
+            231,
+            467,
+            299
+          ]
+        },
+        {
+          "instance_id": 2,
+          "class_id": 2,
+          "mask_png": "data/demo/mismatch/train_0013_top_T02.png",
+          "score": 1.0,
+          "bbox_xyxy_px": [
+            481,
+            236,
+            792,
+            296
+          ]
+        }
+      ]
+    },
+    "Side": {
+      "instances": [
+        {
+          "instance_id": 1,
+          "class_id": 1,
+          "mask_png": "data/demo/mismatch/train_0013_side_T01.png",
+          "score": 1.0,
+          "bbox_xyxy_px": [
+            179,
+            235,
+            482,
+            311
+          ]
+        },
+        {
+          "instance_id": 2,
+          "class_id": 2,
+          "mask_png": "data/demo/mismatch/train_0013_side_T02.png",
+          "score": 1.0,
+          "bbox_xyxy_px": [
+            495,
+            238,
+            813,
+            308
+          ]
+        }
+      ]
+    }
+  }
+}

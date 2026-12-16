@@ -1,0 +1,66 @@
+{
+  "calibration_id": "SYN-MANIFEST-67467b28d09a",
+  "model_id": "GT_SYN_MASKS",
+  "pair_id": "s00003",
+  "schema_version": "1.0",
+  "source": "GT",
+  "status": "SYN_FIXTURE_GT",
+  "views": {
+    "Side": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            160.0,
+            158.0,
+            394.0,
+            194.0
+          ],
+          "class_id": 2,
+          "instance_id": 1,
+          "mask_png": "data/SYN/clean/masques/test/s00003_side_T01.png",
+          "score": 1.0
+        },
+        {
+          "bbox_xyxy_px": [
+            397.0,
+            156.0,
+            640.0,
+            208.0
+          ],
+          "class_id": 2,
+          "instance_id": 2,
+          "mask_png": "data/SYN/clean/masques/test/s00003_side_T02.png",
+          "score": 1.0
+        }
+      ]
+    },
+    "Top": {
+      "instances": [
+        {
+          "bbox_xyxy_px": [
+            160.0,
+            153.0,
+            394.0,
+            202.0
+          ],
+          "class_id": 3,
+          "instance_id": 1,
+          "mask_png": "data/SYN/clean/masques/test/s00003_top_T01.png",
+          "score": 1.0
+        },
+        {
+          "bbox_xyxy_px": [
+            397.0,
+            161.0,
+            639.0,
+            214.0
+          ],
+          "class_id": 2,
+          "instance_id": 2,
+          "mask_png": "data/SYN/clean/masques/test/s00003_top_T02.png",
+          "score": 1.0
+        }
+      ]
+    }
+  }
+}
