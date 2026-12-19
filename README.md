@@ -27,6 +27,38 @@ Avec `perception:=pipeline`, la mesure se demande explicitement
 prend ~85 s. Voir `docs/integration_pipeline.md`.
 Etat detaille, ce qui est verifie et ce qui bloque : `docs/etat_du_projet.md`.
 
+## Simulation : fracture aléatoire
+
+En mode Simulation, le bouton **Nouvelle fracture** (Paramètres) ou
+**Fracture aléatoire** (Workflows) tire une fracture réalisable (positions
+initiales du chariot et de la plateforme), puis les algorithmes M4 de
+`orthoalign_p09` calculent le plan et la maquette l'anime après validation.
+Voir `docs/simulation_fracture.md`.
+
+## Mesure réelle et pont vers le digital twin
+
+Le pipeline de mesure/planification est dans `orthoalign_p09/` (M1–M4,
+calibration, commandes S7). Le pont qui convertit un run réel en plan pour le
+twin et en payload WF2 est `src/orthoalign_core/orthoalign_core/measurement_bridge.py` ;
+il est exposé en lecture seule sur `GET /api/real/measurement` et documenté dans
+`docs/real_measurement_bridge.md`.
+
+Avant toute mesure réelle, lancer l'inventaire des données manquantes :
+
+    python3 orthoalign_p09/tools/check_readiness.py
+
+Lancer une mesure (nécessite les deux caméras calibrées et `calibration/capture.json`) :
+
+    cd orthoalign_p09
+    ./run_pipeline.sh --live --yolo
+    # ou, pour tester sans caméra :
+    ./run_pipeline.sh --example demo
+
+`run_pipeline.sh` ajoute GLFW local (`~/.local/glfw`) et le NumPy 1.26 isolé
+(`.pydeps`) requis par SciPy. La calibration et les mesures de banc restent
+nécessaires pour que les valeurs soient réelles ; voir
+`orthoalign_p09/GUIDE_OrthoAlign.md`.
+
 ## Démo avec mesures codées en dur (sans calcul image)
 
 Le fichier `src/orthoalign_core/orthoalign_core/hardcoded_plan.py` contient la

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""M2 - Acquisition synchronisée des deux C920, verrouillage V4L2, rejets, relecture.
+"""M2 - Acquisition synchronisée de deux caméras V4L2 (C920 ou Nextronic), verrouillage, rejets, relecture.
 
 Hors ligne par défaut : aucune commande moteur n'est jamais émise. Le matériel (v4l2-ctl,
-/dev/video*) n'est touché que par les sous-commandes `lock`, `capture`, `measure-sync`.
+/dev/video*, /dev/v4l/by-path) n'est touché que par les sous-commandes `bind`, `lock`, `probe`,
+`shot`, `measure-sync`. Le profil `standard` (C920) reste le défaut ; voir NEXTRONIC.md pour
+le profil `nextronic`.
 Les seuils sont configurables (config JSON) ; un seuil réel null interdit la fonction
 qui en dépend (ConfigIncomplete). 300 ms est une attente initiale À TESTER, pas une mesure.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import argparse
 import json
 import math
@@ -62,6 +66,8 @@ class CaptureConfig:
     stability_frames: int = 5
     purge_frames: int = 6
 
+    profile: str = "standard"
+
     def require(self, *names):
         miss = [n for n in names if getattr(self, n) is None]
         if miss:
@@ -75,6 +81,11 @@ def load_config(path: str | Path) -> CaptureConfig:
         if not hasattr(c, k):
             raise M2Error(f"clé de config inconnue : {k}")
         setattr(c, k, v)
+    if c.profile == 'nextronic':
+        if set(c.controls) != {'brightness','contrast','saturation','hue','white_balance_automatic'}:
+            raise ConfigIncomplete("Profil Nextronic : renseigner les cinq contrôles")
+        if c.fourcc!='MJPG' or c.fps not in (15,30) or (c.width,c.height) not in ((1280,720),(640,480)):
+            raise ConfigIncomplete("Profil Nextronic : MJPG 720p ou VGA, 15 ou 30 i/s")
     return c
 
 
@@ -162,8 +173,8 @@ class OpenCVV4L2Source:
         self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.height)
-        self.cap.set(cv2.CAP_PROP_FPS, cfg.fps)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self.cap.set(cv2.CAP_PROP_FPS, cfg.fps)
         self.cfg = cfg
 
     def negotiated_mode(self) -> dict:
@@ -180,6 +191,8 @@ class OpenCVV4L2Source:
         ok, img = self.cap.retrieve()
         if not ok:
             raise M2Error("retrieve() a échoué")
+        if img is None or img.shape != (self.cfg.height,self.cfg.width,3):
+            raise M2Error("Image V4L2 absente ou dimensions inattendues")
         return Frame(img, t)
 
 
@@ -206,6 +219,9 @@ def check_mode(mode: dict, cfg: CaptureConfig) -> list[str]:
         bad.append(f"mode négocié {mode['width']}x{mode['height']} != {cfg.width}x{cfg.height}")
     if mode["fourcc"] != cfg.fourcc and mode["fourcc"] != "SYN":
         bad.append(f"FOURCC négocié {mode['fourcc']} != {cfg.fourcc}")
+    if cfg.profile=='nextronic' and mode['fourcc']!='SYN':
+        if not math.isclose(mode['fps'],cfg.fps,abs_tol=.5):
+            bad.append(f"FPS V4L2 {mode['fps']} != {cfg.fps} demandées")
     return bad
 
 
@@ -272,8 +288,8 @@ def judge_pair(top: Frame, side: Frame, cfg: CaptureConfig, now_ns: int,
     dt = side.t_ns - top.t_ns
     if abs(dt) > cfg.max_dt_ns:
         reasons.append(f"écart Top/Side {abs(dt) / 1e6:.1f} ms > {cfg.max_dt_ns / 1e6:.1f} ms")
-    age = now_ns - max(top.t_ns, side.t_ns)
-    if age > cfg.max_age_ns or min(top.t_ns, side.t_ns) > now_ns:
+    age = now_ns - min(top.t_ns, side.t_ns)
+    if age > cfg.max_age_ns or max(top.t_ns, side.t_ns) > now_ns:
         reasons.append(f"source périmée/incohérente (âge {age / 1e6:.1f} ms)")
     for name, fr in (("Top", top), ("Side", side)):
         s = sharpness(fr.image)
@@ -300,10 +316,13 @@ def acquire_pair(top_src: CameraSource, side_src: CameraSource, cfg: CaptureConf
         reasons += [f"{n}: {r}" for r in check_mode(s.negotiated_mode(), cfg)]
     if reasons:
         raise PairRejected(reasons)
-    purge_buffers(top_src, cfg.purge_frames); purge_buffers(side_src, cfg.purge_frames)
     seq = {"Top": [], "Side": []}
-    for _ in range(cfg.stability_frames):
-        seq["Top"].append(top_src.grab()); seq["Side"].append(side_src.grab())
+    with ThreadPoolExecutor(2) as pool:
+        for k in range(cfg.purge_frames+cfg.stability_frames):
+            a,b=dual(pool,top_src,side_src)
+            if k>=cfg.purge_frames:
+                seq["Top"].append(a)
+                seq["Side"].append(b)
     stab = {}
     for v in VIEWS:
         stab[v] = stability_report(seq[v], cfg)
@@ -355,27 +374,119 @@ def replay(dirpath: Path, cfg: CaptureConfig) -> dict:
                       "max": max(dts) / 1e6} if dts else None, "pairs": rows}
 
 
-def measure_sync(top_src: CameraSource, side_src: CameraSource, n: int) -> dict:
-    """Mesure l'écart de temps Top/Side sur n paires (matériel) : distribution, pas de seuil."""
-    a = [top_src.grab() for _ in range(n)]
-    b = [side_src.grab() for _ in range(n)]
-    m = match_nearest([f.t_ns for f in a], [f.t_ns for f in b])
-    d = np.abs(np.array([x[2] for x in m], float)) / 1e6
-    return {"n": n, "dt_ms": {"median": float(np.median(d)), "p95": float(np.percentile(d, 95)),
-                               "max": float(d.max())}, "note": "attente initiale max_dt=300 ms à confronter"}
+def dual(pool,top,side):
+    a=pool.submit(top.grab)
+    b=pool.submit(side.grab)
+    return a.result(),b.result()
 
 
-# ------------------------------------------------------------------------- CLI
-def _cmd_lock(a):
-    cfg = load_config(a.config)
-    rep = {}
-    for role, dev, ser in (("Top", cfg.top_device, cfg.top_serial), ("Side", cfg.side_device, cfg.side_serial)):
-        if dev is None:
-            raise ConfigIncomplete(f"{role}: chemin USB stable null dans la config")
-        ident = resolve_stable_device(dev, ser)
-        rep[role] = {"identity": ident, "lock": lock_controls(ident["device"], cfg.controls)}
-    Path(a.out).write_text(json.dumps(rep, indent=2))
-    print(json.dumps({r: rep[r]["lock"]["locked_ok"] for r in rep}))
+def measure_sync(top_src,side_src,n,*,purge=0,out=None):
+    """Horodatages hôte après grab, avant décodage. Pas de synchro matérielle."""
+    if n<2:
+        raise M2Error("Utiliser au moins deux paires")
+    ts=[[],[]]
+    rows=[[],[]]
+    sharp=[[],[]]
+    with ThreadPoolExecutor(2) as pool:
+        for k in range(-purge,n):
+            pair=dual(pool,top_src,side_src)
+            if k<0:continue
+            for i,f in enumerate(pair):
+                ts[i].append(f.t_ns)
+                if out is not None:
+                    g=cv2.resize(f.image,(320,180),interpolation=cv2.INTER_AREA)
+                    g=cv2.cvtColor(g,cv2.COLOR_BGR2GRAY)
+                    rows[i].append(g.mean(axis=1))
+                    sharp[i].append(sharpness(g))
+                    if k in (0,n//2,n-1):
+                        if not cv2.imwrite(str(out/f"{VIEWS[i]}_{k:04}.png"),f.image):
+                            raise M2Error("Échec écriture PNG")
+    d=np.abs(np.subtract(*ts))/1e6
+    rep={"n":n,"dt_ms":{"median":float(np.median(d)),"p95":float(np.percentile(d,95)),
+                         "max":float(d.max())},"note":"Horodatages hôte des lectures concurrentes, non des expositions"}
+    for i,v in enumerate(VIEWS):
+        gaps=np.diff(ts[i])/1e6
+        if gaps.min()<=0:raise M2Error("Horodatages non croissants")
+        r=rep[v]={"fps_host":float(1000/gaps.mean()),"max_interval_ms":float(gaps.max())}
+        if out is not None:
+            y=np.array(rows[i])
+            avg=y.mean(axis=1)
+            z=y-avg[:,None]
+            z-=z.mean(axis=0)
+            r.update(luma_mean=float(avg.mean()),luma_std=float(avg.std()),
+                     band_rms=float(np.sqrt(np.mean(z*z))),sharpness_320_median=float(np.median(sharp[i])))
+            vis=np.clip(128+6*z,0,255).astype(np.uint8)
+            if not cv2.imwrite(str(out/f"{v}_bandes.png"),vis.T):
+                raise M2Error("Écriture diagnostic impossible")
+    return rep
+
+
+def _bind(a):
+    doc=json.loads(Path(a.template).read_text())
+    for v,node in [('top',a.top),('side',a.side)]:
+        paths=sorted(p for p in Path('/dev/v4l/by-path').glob('*') if p.resolve()==Path(node).resolve())
+        if not paths:raise M2Error("Aucun chemin stable pour "+node)
+        ident=resolve_stable_device(str(paths[0]),None)
+        doc[v+'_device']=str(paths[0])
+        doc[v+'_serial']=ident['serial']
+        print(v,ident)
+    if os.path.realpath(a.top)==os.path.realpath(a.side):raise M2Error("Même caméra")
+    with open(a.out,'x') as f:json.dump(doc,f,indent=2)
+
+
+def _hardware(a):
+    cfg=load_config(a.config)
+    probe=a.cmd=='probe'
+    out=Path(a.out) if probe else None
+    if probe:out.mkdir(exist_ok=False,parents=True)
+    rep={}
+    streams=[]
+    errors=[]
+    with ExitStack() as stack:
+        for role,dev,ser in (("Top",cfg.top_device,cfg.top_serial),("Side",cfg.side_device,cfg.side_serial)):
+            if not dev:raise ConfigIncomplete("Utiliser bind pour renseigner les chemins")
+            ident=resolve_stable_device(dev,ser)
+            node=ident['device']
+            if any(x['identity']['device']==node for x in rep.values()):raise M2Error("Même caméra")
+            src=OpenCVV4L2Source(node,cfg)
+            stack.callback(src.cap.release)
+            streams.append(src)
+            lock=lock_controls(node,cfg.controls)
+            if not lock['locked_ok']:raise M2Error(role+" : relecture incorrecte "+str(lock))
+            mode=src.negotiated_mode()
+            rep[role]=dict(identity=ident,lock=lock,mode=mode,
+                           verified_controls_only=list(cfg.controls),
+                           exposure_and_focus_unverified=cfg.profile=='nextronic')
+            print(role,mode,lock['readback'],flush=True)
+            errors.extend(role+' '+e for e in check_mode(mode,cfg))
+        if errors and not probe:raise M2Error(str(errors))
+        if a.cmd in ('lock','shot'):
+            with ThreadPoolExecutor(2) as pool:
+                for _ in range(max(2,cfg.purge_frames)):pair=dual(pool,*streams)
+        else:
+            stats=measure_sync(*streams,a.n,purge=cfg.purge_frames,out=out)
+            print(json.dumps(stats,indent=2))
+        for v,src in zip(VIEWS,streams):
+            after=read_controls(rep[v]['identity']['device'])
+            if any(after.get(k,{}).get('value')!=val for k,val in cfg.controls.items()):
+                errors.append(v+" : contrôles modifiés pendant le flux")
+            errors.extend(v+' '+e for e in check_mode(src.negotiated_mode(),cfg))
+        if probe:
+            (out/'rapport.json').write_text(json.dumps(dict(cameras=rep,stats=stats,errors=errors),indent=2))
+        if errors:raise M2Error(str(errors))
+        if a.cmd=='shot':
+            dest=Path(a.out)
+            dest.mkdir(parents=True,exist_ok=True)
+            targets=[(dest/(v.lower()+'.png' if a.role=='jig' else str(time.time_ns())+'.png'),f)
+                     for v,f in zip(VIEWS,pair) if a.role in (v,'jig')]
+            if any(path.exists() for path,_ in targets):raise M2Error("PNG existant, déplacer la série précédente")
+            for path,f in targets:
+                if not cv2.imwrite(str(path),f.image):raise M2Error("Erreur PNG")
+                print(path)
+            print('Écart hôte en ms',abs(pair[0].t_ns-pair[1].t_ns)/1e6)
+        if a.cmd=='lock':
+            Path(a.out).write_text(json.dumps(rep,indent=2))
+            print("Contrôles demandés relus. Aucun contrôle absent ne peut être garanti.")
 
 
 def _cmd_replay(a):
@@ -387,26 +498,35 @@ def _cmd_replay(a):
             print(f"  paire {p['index']}: REJET " + " | ".join(p["reasons"]))
 
 
-def _cmd_measure(a):
-    cfg = load_config(a.config)
-    srcs = [OpenCVV4L2Source(resolve_stable_device(d, s)["device"], cfg)
-            for d, s in ((cfg.top_device, cfg.top_serial), (cfg.side_device, cfg.side_serial))]
-    print(json.dumps(measure_sync(srcs[0], srcs[1], a.n), indent=2))
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    s=sub.add_parser("bind")
+    s.add_argument("--top",default="/dev/video0")
+    s.add_argument("--side",default="/dev/video2")
+    s.add_argument("--template",default="calibration/capture.nextronic.json")
+    s.add_argument("--out",default="calibration/capture.json")
+    s.set_defaults(f=_bind)
+    s=sub.add_parser("shot")
+    s.add_argument("--config",default="calibration/capture.json")
+    s.add_argument("--out",required=True)
+    s.add_argument("--role",choices=['Top','Side','jig'],required=True)
+    s.set_defaults(f=_hardware)
+    s=sub.add_parser("probe")
+    s.add_argument("--config",default="calibration/capture.json")
+    s.add_argument("--out",required=True)
+    s.add_argument("-n",type=int,default=150)
+    s.set_defaults(f=_hardware)
     s = sub.add_parser("lock"); s.add_argument("--config", required=True); s.add_argument("--out", required=True)
-    s.set_defaults(f=_cmd_lock)
+    s.set_defaults(f=_hardware)
     s = sub.add_parser("replay"); s.add_argument("--session", required=True); s.add_argument("--config", required=True)
     s.set_defaults(f=_cmd_replay)
     s = sub.add_parser("measure-sync"); s.add_argument("--config", required=True)
-    s.add_argument("-n", type=int, default=100); s.set_defaults(f=_cmd_measure)
+    s.add_argument("-n", type=int, default=100); s.set_defaults(f=_hardware)
     a = ap.parse_args(argv)
     try:
         a.f(a)
-    except (M2Error, subprocess.SubprocessError, FileNotFoundError) as e:
+    except (M2Error, subprocess.SubprocessError, OSError, cv2.error) as e:
         print(f"REFUS: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
     return 0

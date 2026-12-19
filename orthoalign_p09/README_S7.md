@@ -10,6 +10,7 @@ Banc expérimental sur fragments imprimés. La compilation et les essais logicie
 - Le sketch lit `oa-p09/mesures` avec Preferences en lecture seule. Dossier, MAGIC, six Mesure, période et checksum identiques. Aucune commande S7 n'appelle sauver(). Le sketch séparé de calibration ne change pas.
 - Installation du pont dans le venv Jetson avec `python -m pip install pyserial==3.5`. Les fichiers .yaml fournis sont des documents JSON valides en YAML. Pour une autre mise en forme YAML, installer aussi PyYAML.
 - Conserver les dépendances vision du projet pour start.py. L'interface graphique reste en lecture seule. Ce guide remplace les mentions antérieures de Z manuel et de S7 absent.
+- Caméras Nextronic (profil `nextronic`, commandes `bind`, `probe`, `shot`) : voir [NEXTRONIC.md](NEXTRONIC.md). Le profil C920 standard reste disponible.
 
 ## Géométrie de la transmission du STEP
 

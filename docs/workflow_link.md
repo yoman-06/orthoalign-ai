@@ -10,7 +10,8 @@ Digital Twin (bouton Start)
             (entree du PDF "input workflow")
          2. recoit la sortie {session_id, session_status, validation_status...}
             (sortie du PDF "workflow output")
-         3. publie /ortho/workflow_session  -> le twin affiche le session_id
+         3. publie la reponse sur /ortho/workflow_response -> le twin affiche
+            les statuts de session et d'acquisition recus de Hafsa
          4. cree le goal d'alignement avec ce session_id
          5. publie /ortho/button START quand le noeud est en WAIT_START
 ```
@@ -19,6 +20,15 @@ L'entree envoyee correspond exactement a `Event 1 — SESSION_STARTED` du PDF
 (`event_type`, `source`, `timestamp`, `device_id`) ; la sortie attendue est
 `Session Started To Digital Twin`. `session_id` vient de la reponse : il n'est
 plus invente par le twin.
+
+## Affichage dans le digital twin
+
+Les cartes **SESSION STATUS** et **ACQUISITION STATUS** du twin n'affichent que
+les valeurs reçues des workflows Hafsa (réponses HTTP ou callbacks WF1), via
+`/ortho/workflow_response`. Le fallback local du gateway (`local_fallback`,
+`/ortho/workflow_session`) et le compteur local de frames ne sont plus utilisés
+pour remplir ces deux popups : sans réponse de Hafsa, les cartes restent à
+`—` et les popups indiquent qu'aucune donnée n'a été reçue.
 
 ## Comment recevoir la sortie de Hafsa
 
@@ -66,7 +76,7 @@ Simuler le mode rappel :
 ## Verifie
 
 - [x] entree WF1 conforme au PDF
-- [x] sortie capturee, `session_id` affiche sur `/ortho/workflow_session`
+- [x] sortie capturee, `session_id` et statuts WF1 publies sur `/ortho/workflow_response`
 - [x] mode rappel (`POST /api/webhook/wf1`) recu et publie sur
       `/ortho/workflow_response`
 - [x] `GET /api/webhook/last` renvoie la derniere reponse
