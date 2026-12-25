@@ -1,4 +1,7 @@
 """camera_node: one USB camera -> image topic. Run twice (cam_top, cam_side). F-01."""
+import os
+import sys
+
 import cv2
 import rclpy
 from rclpy.node import Node
@@ -39,6 +42,11 @@ class CameraNode(Node):
 
 
 def main():
+    if os.environ.get("ORTHO_LEGACY_HARDWARE") != "1":
+        print("Ancien camera_node désactivé : le contrôleur orthoalign_live est seul "
+              "propriétaire des caméras. Pour un essai legacy explicite : "
+              "ORTHO_LEGACY_HARDWARE=1 ros2 run orthoalign_core camera_node", file=sys.stderr)
+        return
     rclpy.init()
     node = CameraNode()
     try:

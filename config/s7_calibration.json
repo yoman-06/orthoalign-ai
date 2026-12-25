@@ -1,0 +1,42 @@
+{
+  "schema": "orthoalign.s7_calibration.v1",
+  "source": "Mesures physiques sur la maquette OrthoAlign P09 (servomoteur S7, canal PCA9685 CH6)",
+  "angle_unit": "deg",
+  "distance_unit": "mm",
+  "distance_meaning": "jeu axial entre T01 et T02, mesure de la position du rail, sans capteur de distance",
+  "direction_convention": {
+    "aller": "de 180 deg vers 120 deg (approche T01 / T02)",
+    "retour": "de 120 deg vers 180 deg (retrait de T01)"
+  },
+  "used_range_deg": [120, 180],
+  "near_reference_deg": 120,
+  "park_reference_deg": 180,
+  "nominal_cad_gap_mm": 13.0,
+  "samples": [
+    {"angle_deg": 120, "approach_mm": 3, "return_mm": 3},
+    {"angle_deg": 125, "approach_mm": 5, "return_mm": 4},
+    {"angle_deg": 130, "approach_mm": 6, "return_mm": 6},
+    {"angle_deg": 135, "approach_mm": 8, "return_mm": 7},
+    {"angle_deg": 140, "approach_mm": 9, "return_mm": 8},
+    {"angle_deg": 145, "approach_mm": 10, "return_mm": 9},
+    {"angle_deg": 150, "approach_mm": 11, "return_mm": 10},
+    {"angle_deg": 155, "approach_mm": 13, "return_mm": 12},
+    {"angle_deg": 160, "approach_mm": 15, "return_mm": 13},
+    {"angle_deg": 165, "approach_mm": 16, "return_mm": 15},
+    {"angle_deg": 170, "approach_mm": 17, "return_mm": 17},
+    {"angle_deg": 175, "approach_mm": 18, "return_mm": 18},
+    {"angle_deg": 180, "approach_mm": 20, "return_mm": 19}
+  ],
+  "limits": {
+    "min_command_deg": 120,
+    "max_command_deg": 180,
+    "min_gap_mm": 3.0,
+    "no_voluntary_contact": true
+  },
+  "notes": [
+    "La relation angle / distance n'est pas linéaire : interpolation sur la table, jamais de proportionnalité.",
+    "Les deux courbes (approche et retour) sont conservées pour représenter l'hystérésis mécanique.",
+    "La valeur en millimètres est une calibration de jeu issue de mesures physiques ; ce n'est pas une mesure temps réel d'un encodeur.",
+    "120 deg est la position de référence proche ; 180 deg est la position éloignée."
+  ]
+}
