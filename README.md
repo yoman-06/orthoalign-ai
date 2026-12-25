@@ -3,12 +3,12 @@
 Banc expérimental de réalignement de fragments tibiaux imprimés en 3D (coupe
 transversale, maquette inerte, aucun usage clinique). Le contrôleur matériel
 unique tourne sur la Jetson ; le Digital Twin React/Three.js original tourne sur
-le DGX ou un poste de visualisation.
+le PC de visualisation (Sunshine/Moonlight), sans DGX.
 
 ## Architecture intégrée
 
 - **Jetson** : `orthoalign_live` possède **seul** les deux caméras et l'ESP32
-  CH340 (OA5-S7B, S7 sur CH6). Il gère les 30 poses, la calibration S7, l'IK, les
+  CH340 (OA6-P09, S7 sur CH6). Il gère les 30 poses, la calibration S7, l'IK, les
   sécurités, l'inférence SEG GPU/CPU, les mesures OpenCV et la télémétrie.
 - **Digital Twin** : l'application React originale (salle, GLB, maquette,
   workflows, panneaux) reste l'interface principale. Elle reçoit les consignes
@@ -23,12 +23,12 @@ le DGX ou un poste de visualisation.
 ```mermaid
 flowchart LR
   CAM[2 caméras USB] --> LIVE[Jetson<br/>orthoalign_live]
-  ESP[ESP32 OA5-S7B] <--> LIVE
+  ESP[ESP32 OA6-P09] <--> LIVE
   LIVE -->|ROS 2 DDS| ROSB[Pont ROS 2 lecture seule]
   LIVE -->|WebSocket/SSE 10 Hz| TWIN[Digital Twin original]
   ROSB -->|rosbridge| TWIN
   LIVE -->|HTTP commandes validées| TWIN
-  TWIN --> BROWSER[Navigateur WebGL 2<br/>DGX ou PC]
+  TWIN --> BROWSER[Navigateur WebGL 2<br/>PC / Sunshine-Moonlight]
 ```
 
 ## Démarrage rapide
@@ -45,7 +45,7 @@ pip install -r requirements-live.txt
 ./START_JETSON.sh
 ```
 
-Sur le DGX ou le poste de visualisation, dans le dépôt
+Sur le PC de visualisation (sans DGX), dans le dépôt
 `traumatologie-digitaltwin` :
 
 ```bash
@@ -54,23 +54,27 @@ git checkout integration/orthoalign-gpu-live
 ./START_DGX.sh
 ```
 
-Le Digital Twin s'ouvre sur `http://127.0.0.1:5173/` (port configurable). Dans
-l'interface, ouvrir **Banc P09**, cocher la confirmation, puis utiliser
-**Armer**, **Simuler une fracture**, **Valider le retour IK**, **STOP**.
+Le Digital Twin est servi sur `http://127.0.0.1:5173/` (port configurable) et
+le navigateur Windows l'affiche via Sunshine/Moonlight. Dans l'interface,
+ouvrir **Banc P09**, cocher la confirmation, puis utiliser **Armer**,
+**Fracture**, **Valider**, **STOP**.
 Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
 
 ## Ce que fait le cycle
 
-1. **Armer** : ouvre la liaison OA5-S7B, vérifie `OA5 READY` et la NVS sans
-   l'écrire, met HOME, exécute les six translations/rotations d'autotest avec
-   amplitude choisie (30, 65 ou 100 %), teste S7 180° → 120°, acquiert la
-   référence visuelle proche, recule à 180° et vérifie le dégagement.
-2. **Simuler une fracture** : choisit automatiquement une des 30 poses de
+1. **Armer** : ouvre la liaison OA6-P09, vérifie `OA6 READY` et la NVS sans
+   l'écrire, met HOME, exécute les douze autotests X±, Y±, Z±, roulis±,
+   tangage±, lacet± (chacun depuis HOME avec retour HOME), puis un COMBO
+   continu de 240 pas de 20 ms qui termine à HOME. S7 est ensuite approché à
+   120° pour la référence visuelle, puis reculé à 180° avec contrôle du
+   dégagement. Aucun sélecteur d'amplitude : le plan fourni est déjà dimensionné.
+2. **Fracture** : choisit automatiquement une des 30 poses de
    `config/poses30.json` sans répétition avant épuisement, vérifie le retrait
-   S7, envoie l'axe X puis la pose, analyse les deux vues, prépare le retour.
-3. **Valider le retour IK** : rejoue les poses absolues en ordre inverse
-   (jamais `-q`), vérifie l'IK, ramène HOME, rapproche S7 à 120° et vérifie le
-   résultat. Le cycle suivant part de cet état sans réarmer.
+   S7, envoie l'axe X puis la pose, analyse les deux vues et prépare le retour.
+3. **Valider** : rejoue les poses absolues en ordre inverse (jamais `-q`),
+   vérifie l'IK, ramène HOME, rapproche S7 de 120° et affiche les résidus
+   observés sans les rendre bloquants. Le cycle suivant part de cet état sans
+   réarmer.
 4. **STOP** : disponible en permanence, verrouille le contrôleur. Il fige les
    consignes ; il ne garantit pas la disparition du couple. Couper l'alimentation
    et utiliser l'arrêt d'urgence avant inspection.
@@ -82,9 +86,11 @@ Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
   isolés : `hybrid_bench/server.py` refuse de démarrer si le verrou est pris ;
   les nœuds ROS historiques (`camera_node`, `esp32_bridge_node`, `panel_node`,
   pont C++, pont P09) exigent explicitement `ORTHO_LEGACY_HARDWARE=1`.
-- **Ne pas reflasher** une carte déjà en OA5-S7B avec les calibrations NVS
-  validées. La source de référence est `orthoalign_p09/firmware/OA5_S7B/`.
-  Ne pas effacer la NVS, ne pas changer les conventions cinématiques.
+- **Ne pas reflasher** une carte déjà en OA6-P09 avec les calibrations NVS
+  validées. La source de référence est
+  `orthoalign_p09/firmware/OA6_P09/` (cinq fichiers). La version OA5-S7B reste
+  conservée pour retour arrière ; aucun flash automatique n'est effectué par
+  les scripts. Ne pas effacer la NVS ni changer les conventions cinématiques.
 - La table S7 physique 120–180° est dans `config/s7_calibration.json` avec les
   deux courbes (approche et retour) et l'hystérésis. Elle est chargée
   automatiquement ; le jeu n'est jamais supposé proportionnel à l'angle.
@@ -107,7 +113,10 @@ Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
 - ROIs prioritaires : 1.0 normale pour TOP, 0.7 normale pour SIDE ; une ROI
   valide suffisante arrête les essais suivants. Le résultat affiche masques,
   axes, extrémités, keypoints, écart axial projeté, décalage transversal,
-  angle relatif et confiance. La sélection exige deux mesures concordantes.
+  angle relatif et confiance. Les critères sont propres à chaque étape :
+  recul vérifié sur TOP/SIDE avec T01 en mouvement, T02 stable, deux
+  acquisitions fraîches et médiane ; résidus finaux affichés sans blocage.
+  Le pipeline live n'utilise aucune détection de vis.
 
 ## ROS 2
 
@@ -126,7 +135,8 @@ sécurité). Voir [ARCHITECTURE_ROS2.md](docs/ARCHITECTURE_ROS2.md).
 ## Tests
 
 ```bash
-# Jetson / backend, sans matériel
+# Backend, sans matériel (venv local ou système)
+source .venv/bin/activate
 python3 -m pytest -q tests
 # Digital Twin
 cd ../traumatologie-digitaltwin && python3 -m pytest -q tests && npm run build
@@ -140,12 +150,17 @@ npm run test:e2e:synthetic
 
 Le rapport complet, les résultats réellement obtenus et ce qui reste à vérifier
 sur la maquette sont dans [RAPPORT_TESTS.md](docs/RAPPORT_TESTS.md).
+Derniers résultats logiciels : backend **53 tests**, Twin **8 tests**, oracle
+C++ OA6 **126/126**, E2E synthétique deux cycles via ROS 2.
+
+Pour le PC sans DGX, voir [GUIDE_INSTALLATION_PC.md](docs/GUIDE_INSTALLATION_PC.md)
+et la configuration Sunshine/Moonlight.
 
 ## Documentation
 
 - [ARCHITECTURE_ROS2.md](docs/ARCHITECTURE_ROS2.md) — schéma, topics, QoS, unités.
 - [GUIDE_INSTALLATION_JETSON.md](docs/GUIDE_INSTALLATION_JETSON.md)
-- [GUIDE_INSTALLATION_DGX.md](docs/GUIDE_INSTALLATION_DGX.md)
+- [GUIDE_INSTALLATION_PC.md](docs/GUIDE_INSTALLATION_PC.md)
 - [GUIDE_LANCEMENT.md](docs/GUIDE_LANCEMENT.md)
 - [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md)
 - [GUIDE_DEPANNAGE.md](docs/GUIDE_DEPANNAGE.md)

@@ -48,10 +48,12 @@ class AnalysisOutcome:
     confidence: Optional[float] = None
     classes: List[int] = field(default_factory=list)
     partial: bool = False
+    method: str = "mesure invalide"
 
     def as_dict(self) -> Dict[str, Any]:
         return {
             "view": self.view,
+            "method": self.method,
             "message": self.message,
             "valid": self.valid,
             "s": (self.features if self.features else None),
@@ -119,7 +121,15 @@ def candidates(observation: np.ndarray, center: Tuple[int, int], raw: np.ndarray
                 mask = cv.flip(mask, 1)
             full = np.zeros((HEIGHT, WIDTH), np.uint8)
             resized = cv.resize(mask, (width, height), interpolation=cv.INTER_NEAREST)
-            full[y:y + height, x:x + width] = resized
+            # Refermer uniquement les micro-trous de chaque instance à part.
+            binary = (resized > 0).astype(np.uint8)
+            if binary.ndim != 2 or not binary.any():
+                continue
+            kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (3, 3))
+            closed = cv.morphologyEx(binary, cv.MORPH_CLOSE, kernel)
+            if cv.countNonZero(closed) <= 1.04 * cv.countNonZero(binary):
+                binary = closed
+            full[y:y + height, x:x + width] = binary
             count, labels, stats, _centroids = cv.connectedComponentsWithStats(full)
             if count < 2:
                 continue
@@ -242,10 +252,11 @@ def analyze(preview: np.ndarray, raw: Optional[np.ndarray], view: str, runtime: 
         del partial
         return AnalysisOutcome(image, view, "Masque partiel · pas de mesure · recentrer entre les fragments",
                                valid=False, partial=True,
-                               confidence=float(single.detection.get("conf", 0.0)))
+                               confidence=float(single.detection.get("conf", 0.0)),
+                               method="SEG+OpenCV partiel")
     if best is None:
         return AnalysisOutcome(image, view, "Paire absente · cliquez au milieu de la fracture pour recentrer",
-                               valid=False)
+                               valid=False, method="mesure invalide")
     _score, left, right = best
     colors = [(113, 231, 116), (255, 185, 64)]
     features: List[Dict[str, Any]] = []
@@ -283,7 +294,7 @@ def analyze(preview: np.ndarray, raw: Optional[np.ndarray], view: str, runtime: 
     outcome = AnalysisOutcome(
         annotated=image, view=view, message=message, valid=True,
         features=[distance_x, lateral, angle], tips=tips, keypoints=keypoints, axes=axes,
-        confidence=confidence, classes=[int(cls_a), int(cls_b)],
+        confidence=confidence, classes=[int(cls_a), int(cls_b)], method="SEG+OpenCV",
     )
     return outcome
 

@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPECTED_MODEL_SHA = "4b6e0ba5935ae1ed9483164c22dc1cc4a1983f416b9e0421be28b33a289d573a"
+EXPECTED_PLAN_SHA = "00169df9b729b1a447552339650877db6d073662c8b32dd00f6ec078945d39f6"
 
 
 def _module(name: str) -> Dict[str, Any]:
@@ -149,10 +150,32 @@ def collect(*, probe_hardware: bool = True, check_ownership: bool = True) -> Dic
         except Exception as exc:  # noqa: BLE001
             blockers.append(f"calibration S7 : {exc}")
         try:
+            import hashlib
+            import json
             poses, tests = load_poses()
-            checks["poses"] = {"count": len(poses), "unique": len(set(poses)), "tests": len(tests)}
+            plan_hash = hashlib.sha256((ROOT / "config" / "poses30.json").read_bytes()).hexdigest()
+            document = json.loads((ROOT / "config" / "poses30.json").read_text(encoding="utf-8"))
+            canonical = hashlib.sha256(json.dumps(
+                document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            checks["poses"] = {"count": len(poses), "unique": len(set(poses)), "tests": len(tests),
+                               "sha256_canonical": canonical, "file_sha256": plan_hash,
+                               "expected_canonical": EXPECTED_PLAN_SHA}
+            if len(tests) != 12:
+                blockers.append(f"plan OA6 : {len(tests)} autotests au lieu de 12")
+            if canonical != EXPECTED_PLAN_SHA:
+                blockers.append("plan OA6 V2 différent de l'empreinte attendue 00169df9…")
         except Exception as exc:  # noqa: BLE001
             blockers.append(f"poses : {exc}")
+        firmware = ROOT / "orthoalign_p09" / "firmware" / "OA6_P09"
+        firmware_files = ("OA6_P09.ino", "Banc.h", "Geometrie.h", "Path.h", "Combo.h")
+        checks["firmware"] = {
+            "version": "OA6-P09",
+            "path": str(firmware),
+            "files": {name: (firmware / name).is_file() for name in firmware_files},
+            "five_files": all((firmware / name).is_file() for name in firmware_files),
+        }
+        if not checks["firmware"]["five_files"]:
+            blockers.append("dossier firmware OA6_P09 incomplet (cinq fichiers requis)")
 
         if check_ownership:
             from .hardware_lock import HardwareBusy, HardwareLease

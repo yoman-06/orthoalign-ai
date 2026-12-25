@@ -7,12 +7,20 @@ from pathlib import Path
 from orthoalign_live.pose_bank import PoseBank, PoseBankError, load_poses
 
 
-def test_thirty_unique_poses_and_six_tests():
+def test_thirty_unique_poses_and_twelve_tests():
     poses, tests = load_poses()
     assert len(poses) == 30
     assert len(set(poses)) == 30
-    assert len(tests) == 6
+    assert len(tests) == 12
     assert all(len(pose) == 6 for pose in poses)
+    assert all(len(pose) == 6 for pose in tests)
+    # Lignes 1–6 : translations (X±, Y±, Z±) ; 7–12 : rotations.
+    assert tests[0][0] > 0 and tests[1][0] < 0
+    assert tests[2][1] > 0 and tests[3][1] < 0
+    assert tests[4][2] > 0 and tests[5][2] < 0
+    assert tests[6][3] > 0 and tests[7][3] < 0
+    assert tests[8][4] > 0 and tests[9][4] < 0
+    assert tests[10][5] > 0 and tests[11][5] < 0
 
 
 def test_no_repetition_before_exhaustion_and_persistence(tmp_path):

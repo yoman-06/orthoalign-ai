@@ -1,8 +1,9 @@
-"""Protocole OA5-S7B simulé : trames POS/DONE, requêtes, refus et arrêt."""
+"""Protocole OA6-P09 simulé : trames POS/DONE, combo, requêtes, refus et arrêt."""
 from __future__ import annotations
 
 from collections import deque
 
+import numpy as np
 import pytest
 
 from orthoalign_live.firmware import BenchLinkError, OA5Link
@@ -32,7 +33,7 @@ def frame(kind, q=(0, 0, 0, 0, 0, 0)):
     return f"{kind} " + " ".join(f"{value:.4f}" for value in q) + " " + ticks + " 491"
 
 
-def test_query_and_move_parse_the_oa5_protocol(monkeypatch):
+def test_query_and_move_parse_the_oa6_protocol(monkeypatch):
     monkeypatch.setattr("orthoalign_live.firmware.time.sleep", lambda _: None)
     poses = []
     link = OA5Link("/dev/null", on_pose=lambda q, ticks, rail: poses.append((q, ticks, rail)),
@@ -81,3 +82,38 @@ def test_raw_stop_does_not_require_heartbeat():
     assert link.raw_stop() is True
     assert link.armed is False
     assert link.port.writes[-1] == "stop\n"
+
+
+def test_open_requires_the_oa6_ready_banner_and_active_guard(monkeypatch):
+    monkeypatch.setattr("orthoalign_live.firmware.time.sleep", lambda _: None)
+    link = OA5Link("/dev/null", serial_factory=lambda *args, **kwargs: FakeSerial(["OA6 READY"]))
+    try:
+        link.open()
+        assert link.verified is True and link.armed is False
+        assert link.port.writes and link.port.writes[0].strip() == "id"
+    finally:
+        link.close()
+    link = OA5Link("/dev/null", serial_factory=lambda *args, **kwargs: FakeSerial(["OA6 ACTIVE"]))
+    try:
+        with pytest.raises(BenchLinkError, match="OA6 ACTIVE"):
+            link.open()
+        assert link.port is None
+    finally:
+        link.close()
+
+
+def test_combo_is_refused_outside_home_then_parsed(monkeypatch):
+    monkeypatch.setattr("orthoalign_live.firmware.time.sleep", lambda _: None)
+    link = OA5Link("/dev/null", check=lambda: None)
+    link.port = FakeSerial([])
+    link.armed = True
+    link.q = np.ones(6)
+    with pytest.raises(BenchLinkError, match="HOME"):
+        link.move((0.0,) * 6, combo=True)
+    assert link.port.writes == []
+    link.q = np.zeros(6)
+    link.port = FakeSerial(["ACK", frame("POS"), frame("DONE")])
+    result = link.move((0.0,) * 6, combo=True)
+    assert result.tolist() == [0.0] * 6
+    assert link.port.writes[-1].strip() == "combo"
+    assert link.armed is True

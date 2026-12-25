@@ -223,7 +223,7 @@ trap cleanup EXIT INT TERM
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "======================================================================"
-echo " OrthoAlign live · source=$([[ "$SYNTHETIC" == "1" ]] && echo SYNTHETIC_TEST || echo OA5-S7B)"
+echo " OrthoAlign live · source=$([[ "$SYNTHETIC" == "1" ]] && echo SYNTHETIC_TEST || echo OA6-P09)"
 echo "======================================================================"
 echo "Contrôleur API : http://${ORTHO_API_HOST}:${ORTHO_API_PORT}/api/status"
 echo "Télémétrie WS  : ws://${ORTHO_WS_HOST}:${ORTHO_WS_PORT}/ws"

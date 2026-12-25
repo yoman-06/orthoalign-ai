@@ -14,3 +14,5 @@ engines/
 *.log
 orthoalign_live/native/*.so
 orthoalign_live/native/resize.txt
+
+.venv/

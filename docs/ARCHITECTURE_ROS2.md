@@ -1,4 +1,4 @@
-# ARCHITECTURE ROS 2 — intégration OA5-S7B
+# ARCHITECTURE ROS 2 — intégration OA6-P09
 
 ## Vue d'ensemble
 
@@ -6,7 +6,7 @@
 flowchart TB
   subgraph JETSON["NVIDIA Jetson Orin Nano (propriétaire matériel UNIQUE)"]
     C[CameraPair<br/>TOP + SIDE, 2560×1440 MJPG 15 fps]
-    E[OA5-S7B<br/>CH0..CH5 hexapode, CH6 S7]
+    E[OA6-P09<br/>CH0..CH5 hexapode, CH6 S7]
     V[SEG<br/>TensorRT / OpenCV CUDA / ORT CPU]
     LC[LiveController<br/>30 poses, S7, IK, STOP, heartbeat]
     API[HTTP API :5000]
@@ -37,7 +37,7 @@ flowchart TB
   RB --> I
   API <-->|status, actions confirmées| TW[Digital Twin original]
   WSB -->|télémétrie directe + heartbeat| TW
-  TW --> BROWSER[Navigateur WebGL 2 sur DGX<br/>ou PC. Le serveur seul ne déporte pas WebGL.]
+  TW --> BROWSER[Navigateur WebGL 2 sur PC<br/>Sunshine/Moonlight. Le serveur seul ne déporte pas WebGL.]
 ```
 
 ## Propriété unique du matériel
@@ -53,6 +53,9 @@ Il détient le verrou `/tmp/orthoalign-<uid>-hardware.lock` et les verrous
 verrou `hardware`. Les anciens nœuds matériels ROS et le pont C++ refusent de
 démarrer sans `ORTHO_LEGACY_HARDWARE=1`. `START_JETSON.sh` ne lance aucun de ces
 chemins legacy.
+
+Le cycle OA6-P09 est : Armer (12 autotests + COMBO 240 pas), Fracture,
+Valider, STOP. Aucune sélection d'amplitude n'est acceptée par l'API.
 
 Le pont ROS 2 est strictement en **lecture seule** : il lit `/api/telemetry` et
 publie. Il n'ouvre ni caméra ni série et n'abonne aucun topic de commande. Une
@@ -99,7 +102,7 @@ Jetson.
 
 `/orthoalign/esp32_commanded` est publié si le workspace
 `orthoalign_p09/ros2_ws` est construit et sourcé. `connected` reflète la liaison
-série ouverte, `armed`/`busy` la trame de commande OA5-S7B ; `s7_mm` et
+série ouverte, `armed`/`busy` la trame de commande OA6-P09 ; `s7_mm` et
 `carriage_max_mm` valent **NaN** car aucune position n'est mesurée par encodeur.
 `s7_us` est la consigne PWM S7. Le détail est dans le JSON
 `/ortho/rail/commanded`.
@@ -107,7 +110,7 @@ série ouverte, `armed`/`busy` la trame de commande OA5-S7B ; `s7_mm` et
 ### Champs principaux de `/ortho/twin/state`
 
 - `schema`, `sequence`, `stamp_ns`, `stamp_iso`, `session_id`, `source`
-  (`OA5-S7B` ou `SYNTHETIC_TEST`), `synthetic`, `synthetic_notice`.
+  (`OA6-P09` ou `SYNTHETIC_TEST`), `synthetic`, `synthetic_notice`.
 - `phase`, `armed`, `busy`, `stop`, `note`, `action`, `generation`, `percent`.
 - `q` : consigne 6D `[X,Y,Z,roll,pitch,yaw]` en **mm et degrés** ; toujours une
   consigne issue du firmware, `pose_source` le rappelle.
@@ -143,7 +146,7 @@ des images ou des états anciens. Les images sont des vignettes ; les brutes
   (anti-double-clic), le modèle, les caméras et le heartbeat. Le contrôleur
   possède un verrou d'action unique ; une commande concurrente est refusée.
 - Le guard (`guard_loop`) interroge `id` toutes les 0,45 s quand le banc est
-  armé et inactif. Le firmware OA5-S7B garde son watchdog de trame (800 ms) et
+  armé et inactif. Le firmware OA6-P09 garde son watchdog de trame (800 ms) et
   ses limites d'enveloppe, de PWM et d'arrêt d'urgence.
 - Le canal `/heartbeat` sur le WebSocket 8765 horodate le heartbeat toutes les
   0,5 s tant que l'interface est ouverte. Le rendu WebGL peut bloquer le thread
@@ -156,4 +159,4 @@ Les topics historiques (`/ortho/state`, `/ortho/pose_state`,
 `/ortho/pose_command`, `/hexapod/*`, `/ortho/align`, `/ortho/button`, etc.)
 restent dans les packages `orthoalign_core` et `orthoalign_cpp` mais ne sont pas
 publiés par le contrôleur intégré. Ils appartiennent au chemin legacy explicite
-`ORTHO_LEGACY_HARDWARE=1` et ne doivent pas tourner en parallèle du banc OA5-S7B.
+`ORTHO_LEGACY_HARDWARE=1` et ne doivent pas tourner en parallèle du banc OA6-P09.

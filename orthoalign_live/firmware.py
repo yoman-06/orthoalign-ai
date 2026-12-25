@@ -1,8 +1,8 @@
-"""Liaison série avec le firmware de référence OA5-S7B.
+"""Liaison série avec le firmware de référence OA6-P09.
 
 Protocole (115200, lignes LF) :
   -> id | limit 120 | arm | move x y z r p w | rail <deg> | ping | s7 | stop
-  <- OA5 READY | LIMIT 120 | ACK | POS ... | DONE ... | RAIL <deg> | ERR ...
+  <- OA6 READY | LIMIT 120 | ACK | POS ... | DONE ... | RAIL <deg> | ERR ...
 
 Le port série est ouvert en mode exclusif et protégé par un verrou de
 processus. Une trame POS/DONE du firmware est une position de trajectoire
@@ -93,15 +93,15 @@ class OA5Link:
                     line = self._readline()
                     if not line:
                         continue
-                    if line.startswith("OA5 "):
+                    if line.startswith("OA6 "):
                         self._log("RX " + line)
-                        require(line == "OA5 READY",
-                                "état ESP32 " + line + " · vérifier NVS, arrêt d'urgence et firmware OA5-S7B")
+                        require(line == "OA6 READY",
+                                "état ESP32 " + line + " · vérifier NVS, arrêt d'urgence et firmware OA6-P09")
                         self.verified = True
                         self.armed = False
-                        self.on_log("OA5-S7B identifié · NVS non modifiée")
+                        self.on_log("OA6-P09 identifié · NVS non modifiée")
                         return
-                raise BenchLinkError("identification OA5 absente (vérifier CH340, 115200 et firmware)")
+                raise BenchLinkError("identification OA6 absente (vérifier CH340, 115200 et firmware)")
             except Exception:
                 if self.port is not None:
                     try:
@@ -154,13 +154,13 @@ class OA5Link:
 
     def _parse_pose(self, line: str) -> None:
         fields = line.split()
-        require(len(fields) == 14, "trame OA5 incomplète")
+        require(len(fields) == 14, "trame OA6 incomplète")
         try:
             q = [float(value) for value in fields[1:7]]
             ticks = [int(value) for value in fields[7:13]]
             rail_ticks = int(fields[13])
         except ValueError as exc:
-            raise BenchLinkError(f"trame OA5 invalide : {exc}") from exc
+            raise BenchLinkError(f"trame OA6 invalide : {exc}") from exc
         require(all(np.isfinite(q)), "trame POS non finie")
         self.q = np.array(q, dtype=float)
         self.ticks = ticks
@@ -197,23 +197,28 @@ class OA5Link:
                     continue
                 if line == expected or (expected == "PWM" and line.startswith("PWM ")):
                     return line
-                if line.startswith("ERR") or line.startswith("OA5 "):
+                if line.startswith("ERR") or line.startswith("OA6 "):
                     raise BenchLinkError(f"ESP32 {line} (commande {command!r})")
                 if line == "ACK":
                     continue
             raise BenchLinkError(f"réponse absente pour {command!r} (attendu {expected!r})")
 
     # ------------------------------------------------------------------ mouvements
-    def move(self, target: Sequence[float], *, arm: bool = False, timeout: float = 5.0) -> np.ndarray:
+    def move(self, target: Sequence[float], *, arm: bool = False, timeout: float = 5.0, combo: bool = False) -> np.ndarray:
         target_array = np.round(np.asarray(target, dtype=float), 4)
         require(target_array.shape == (6,), "cible 6D attendue")
         error = encode_error(target_array)
-        require(error is None, f"cible refusée par l'enveloppe OA5 : {error}")
+        require(error is None, f"cible refusée par l'enveloppe OA6 : {error}")
         require(arm or self.armed, "banc non armé")
         self.check()
         with self._io_lock:
             require(self.port is not None, "port série fermé")
-            if arm:
+            if combo:
+                require(not arm and self.q is not None and np.max(np.abs(self.q)) < 1e-6
+                        and np.all(target_array == 0), "COMBO réservé à HOME")
+                timeout = 9.0
+                line = "combo"
+            elif arm:
                 line = "arm"
             else:
                 line = "move " + " ".join("%.4f" % value for value in target_array)
@@ -238,7 +243,7 @@ class OA5Link:
                     continue
                 if line.startswith("ERR"):
                     raise BenchLinkError(f"ESP32 {line}")
-                if line.startswith(("OA5 ", "RAIL ")):
+                if line.startswith(("OA6 ", "RAIL ")):
                     self._log("RX " + line)
                     continue
                 self._log("RX " + line)

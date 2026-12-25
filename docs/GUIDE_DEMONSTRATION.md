@@ -23,7 +23,7 @@ Zone dégagée, plateau soutenu, S7 physiquement en retrait à 180°, course
 120–180° libre, arrêt d'urgence à portée. Si le port série est déjà ouvert par
 un autre programme, ne pas continuer : un seul contrôleur est autorisé.
 
-Sur le DGX/PC :
+Sur le PC de visualisation (sans DGX, Sunshine/Moonlight) :
 
 ```bash
 ./START_DGX.sh
@@ -58,11 +58,9 @@ Le panneau montre :
 La case de confirmation rappelle : banc dégagé, arrêt matériel vérifié, plateau
 soutenu, S7 initialement à 180°, course 120–180° vérifiée.
 
-1. Cocher cette case.
-2. Choisir l'amplitude : 30 % pour la première mise en service, 65 % ou 100 %
-   ensuite. Le pourcentage porte sur les poses du plateau, **jamais** sur la
-   course S7.
-3. Cliquer sur **Armer**.
+1. Cocher cette case. Aucun sélecteur d'amplitude n'est présent : le plan
+   fourni (30 poses + 12 autotests) est déjà dimensionné.
+2. Cliquer sur **Armer**.
 
 Le bouton n'est actif que si les caméras sont en 2K, le modèle SEG est prêt, le
 confirmation est cochée et la télémétrie est en ligne. Un contrôleur en STOP
@@ -70,21 +68,25 @@ verrouillé refuse l'armement.
 
 Séquence visible dans le Digital Twin et dans le journal :
 
-1. ouverture du port OA5-S7B et contrôle `OA5 READY` / NVS ;
+1. ouverture du port OA6-P09 et contrôle `OA6 READY` / NVS ;
 2. retour HOME ;
-3. translations X, Y, Z puis roulis, tangage, lacet, avec retour HOME entre
-   chaque essai ;
-4. test S7 vers 120° ;
-5. acquisition de la référence visuelle proche ;
+3. douze autotests : X+, X−, Y+, Y−, Z+, Z−, roulis+, roulis−, tangage+,
+   tangage−, lacet+, lacet−, chacun depuis HOME avec retour HOME ;
+4. COMBO continu de 240 pas de 20 ms, qui termine à HOME ;
+5. approche S7 vers 120°, acquisition de la référence visuelle proche ;
 6. recul S7 vers 180° et vérification du dégagement.
 
-Le bouton devient **Simuler une fracture** en phase `READY`. Les consignes
+T01 reste retiré pendant les autotests du plateau. Le premier cycle complet
+dure environ une minute hors inférences et rail. La progression et STOP restent
+visibles pendant tout le mouvement.
+
+Le bouton devient **Fracture** en phase `READY`. Les consignes
 intermédiaires sont publiées à environ 10 Hz et la maquette suit les matrices
 de consigne du firmware.
 
-## Étape 3 — Simuler une fracture
+## Étape 3 — Fracture
 
-Cliquer sur **Simuler une fracture**.
+Cliquer sur **Fracture**.
 
 - Le contrôleur vérifie l'état et le dégagement S7.
 - S'il est à 120°, il contrôle la référence proche puis recule automatiquement
@@ -97,24 +99,27 @@ Cliquer sur **Simuler une fracture**.
 - Une fois la mécanique stabilisée, les deux vues sont capturées, analysées
   par SEG et OpenCV. Les masques/axes/extrémités sont visibles sur les vignettes
   et les mesures projetées (px, px, degré) dans **Mesures image**.
-- La **Trajectoire de retour** est préparée, l'IK est validée et le bouton
-  principal devient **Valider le retour IK**.
+- La section **Trajet de retour** est préparée avec « Trajet inverse des
+  consignes » ; l'IK est validée et le bouton principal devient **Valider**.
+  La section résidus affiche ensuite les écarts observés sans bloquer.
 
 En l'absence de détection complète, le message invite à reprendre la mesure :
 **Reprendre la mesure** ne réexécute pas le mouvement précédent.
 
-## Étape 4 — Valider le retour IK
+## Étape 4 — Valider
 
 Lire les résultats et vérifier visuellement le plateau, puis cliquer sur
-**Valider le retour IK**.
+**Valider**.
 
 Le trajet inverse est composé des poses absolues dans l'ordre inverse
 (`pose q → axe X → HOME`), jamais `-q`. L'IK est recalculée à bord par le
 firmware ; les positions intermédiaires sont publiées et la maquette suit.
-Le contrôleur vérifie le retour, rapproche S7 à 120° et verrouille la référence
-proche. Le bouton redevient **Simuler une fracture** et la pilule
-`Retour validé` s'affiche. Il n'est **pas nécessaire de réarmer** ni de
-redémarrer l'application pour enchaîner un autre cycle.
+Le contrôleur vérifie le retour, rapproche S7 à 120°, affiche les résidus
+observés (même imparfaits ou « Mesure finale indisponible ») sans les rendre
+bloquants, et verrouille la référence proche. Le bouton redevient **Fracture**
+et la pilule `Retour validé` s'affiche. Il n'est **pas nécessaire de réarmer**
+ni de redémarrer l'application pour enchaîner un autre cycle. Le trajet inverse
+est une suite de consignes, pas un asservissement visuel.
 
 ## Étape 5 — STOP
 
@@ -149,7 +154,7 @@ figée et l'état de déconnexion est affiché.
 ./START_JETSON.sh --synthetic
 ```
 
-Puis, sur le poste de visualisation, lancer le Digital Twin et ouvrir la même
+Puis, sur le PC (Sunshine/Moonlight), lancer le Digital Twin et ouvrir la même
 campagne. Tout est étiqueté `SYNTHÉTIQUE`. Le test E2E automatisé
 `npm run test:e2e:synthetic` refuse de s'exécuter si `/api/health` n'annonce pas
 `synthetic=true`. Ne jamais lancer ce test ni ce mode sur le banc physique comme

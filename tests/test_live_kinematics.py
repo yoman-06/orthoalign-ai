@@ -1,4 +1,4 @@
-"""Enveloppe OA5-S7B, retour IK et comparaison au firmware C++ de référence."""
+"""Enveloppe OA6-P09, retour IK et comparaison aux hôtes C++ OA6."""
 from __future__ import annotations
 
 import shutil
@@ -53,14 +53,22 @@ def test_pwm_preview_is_derived_from_reference_nvs():
     assert "non envoyee" in pwm["source"]
 
 
-def test_against_compiled_firmware_oracle():
+def _compile(name: str) -> Path:
     compiler = shutil.which("g++")
     if compiler is None:
-        pytest.skip("g++ absent : oracle firmware non compilé")
-    oracle = Path("/tmp") / "orthoalign_oa5_check"
-    subprocess.run([compiler, "-std=c++17", f"-I{ROOT / 'tests/firmware_oa5/stubs'}",
-                    str(ROOT / "tests/firmware_oa5/check.cpp"), "-o", str(oracle)],
-                   check=True, capture_output=True, text=True)
+        pytest.skip("g++ absent : hôte firmware non compilé")
+    binary = Path("/tmp") / f"orthoalign_oa6_{name}"
+    subprocess.run([
+        compiler, "-std=c++17", "-O2",
+        f"-I{ROOT / 'orthoalign_p09/firmware/OA6_P09'}",
+        f"-I{ROOT / 'tests/firmware_oa5/stubs'}",
+        str(ROOT / "tests/firmware_oa6" / f"{name}.cpp"), "-o", str(binary),
+    ], check=True, capture_output=True, text=True, cwd=ROOT)
+    return binary
+
+
+def test_against_compiled_oa6_firmware_oracle():
+    oracle = _compile("test6")
     poses, tests = load_poses()
     rows = []
     expected = []
@@ -72,5 +80,15 @@ def test_against_compiled_firmware_oracle():
     result = subprocess.run([str(oracle)], input="\n".join(rows) + "\n", text=True,
                             capture_output=True, check=True)
     oracle_values = [line.split()[0] == "1" for line in result.stdout.splitlines()]
-    assert len(oracle_values) == len(expected) == 108
+    assert len(oracle_values) == len(expected) == 126
     assert oracle_values == expected
+
+
+def test_oa6_host_combo_and_watchdog():
+    cycle = _compile("cycle")
+    # Le cycle C++ teste 12 autotests, COMBO, rail, STOP et le watchdog.
+    subprocess.run([str(cycle)], check=True, capture_output=True, text=True, cwd=ROOT)
+    environment = {"WATCH": "1", **{key: value for key, value in __import__("os").environ.items()
+                                     if key != "WATCH"}}
+    subprocess.run([str(cycle)], check=True, capture_output=True, text=True, cwd=ROOT,
+                   env=environment)

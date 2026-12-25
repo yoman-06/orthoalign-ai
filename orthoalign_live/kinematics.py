@@ -1,9 +1,9 @@
-"""Cinématique inverse et gardes du firmware OA5-S7B, portées en Python.
+"""Cinématique inverse et gardes du firmware OA6-P09, portées en Python.
 
 Le firmware reste la seule autorité de commande : ce module sert à prévisualiser
 et à valider les trajectoires avant l'envoi, sans ouvrir de port. Les constantes
 de géométrie et les valeurs NVS de référence sont celles de ``Geometrie.h`` et
-``Path.h`` du firmware OA5-S7B fourni dans OrthoAlign_GPU.zip. Aucune valeur NVS
+``Path.h`` du firmware OA6-P09 fourni dans OrthoAlign_GPU.zip. Aucune valeur NVS
 n'est écrite ni remplacée ici.
 
 Unités : millimètres et degrés en entrée/sortie de ce module, comme dans le
@@ -288,7 +288,7 @@ def encode_error(pose: Sequence[float]) -> Optional[str]:
 
 
 def valid_pose(pose: Sequence[float]) -> bool:
-    """Enveloppe OA5-S7B (limites articulaires, jeu et cinématique)."""
+    """Enveloppe OA6-P09 (limites articulaires, jeu et cinématique)."""
     return encode_error(pose) is None
 
 

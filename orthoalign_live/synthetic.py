@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import cv2 as cv
 import numpy as np
@@ -154,15 +154,33 @@ class SyntheticCameras:
         }
 
 
+COMBO_STEPS = 240
+
+
+def combo_pose(k: int, steps: int = COMBO_STEPS) -> np.ndarray:
+    """Formule de OA6_P09/Combo.h, en consignes plateau (jamais des PWM)."""
+    if k <= 0 or k >= steps:
+        return np.zeros(6, dtype=float)
+    u = 2.0 * math.pi * k / steps
+    e = 0.95 * 0.5 * (1.0 - math.cos(u))
+    s, c = math.sin(2.0 * u), math.cos(2.0 * u)
+    return np.asarray([
+        e * (1.65 + 0.30 * s), e * 9.2 * c, e * 1.65 * s,
+        e * 5.0 * math.sin(u), e * 0.55 * s, e * 1.15 * c,
+    ], dtype=float)
+
+
 class SyntheticLink:
-    """Firmware OA5-S7B simulé : même protocole, aucun port."""
+    """Firmware OA6-P09 simulé : même protocole, aucun port série."""
 
     def __init__(self, on_pose: Any = None, check: Any = None, on_log: Any = None, *,
-                 step_delay: float = 0.008, rail_delay: float = 0.01, steps: int = 20) -> None:
+                 step_delay: float = 0.008, rail_delay: float = 0.01, steps: int = 20,
+                 combo_delay: float = 0.02,
+                 rail_ticks_fn: Optional[Callable[[float], int]] = None) -> None:
         self.on_pose = on_pose
         self.check = check or (lambda: None)
         self.on_log = on_log or (lambda message: None)
-        self.device = "synthetic://oa5-s7b"
+        self.device = "synthetic://oa6-p09"
         self.connected = False
         self.verified = False
         self.armed = False
@@ -174,6 +192,8 @@ class SyntheticLink:
         self.step_delay = float(step_delay)
         self.rail_delay = float(rail_delay)
         self.steps = max(1, int(steps))
+        self.combo_delay = float(combo_delay)
+        self.rail_ticks_fn = rail_ticks_fn
 
     def open(self) -> None:
         self.connected = True
@@ -181,12 +201,13 @@ class SyntheticLink:
         self.armed = False
         self.q = np.zeros(6)
         self.rail = 180.0
+        self.raw_stopped = False
         self._publish(self.q, 180.0)
 
     def query(self, command: str, expected: str, timeout: float = 2.5) -> str:
         self.check()
         if command == "id":
-            return "OA5 ACTIVE" if self.armed else "OA5 READY"
+            return "OA6 ACTIVE" if self.armed else "OA6 READY"
         if command.startswith("limit"):
             return expected
         if command.startswith("rail "):
@@ -202,19 +223,54 @@ class SyntheticLink:
         raise BenchLinkError(f"synthetic: commande non simulée {command!r} ({expected})")
 
     def _publish(self, q: Sequence[float], rail: float) -> None:
+        ticks = [0] * 6
+        rail_ticks = 0
+        if self.rail_ticks_fn is not None:
+            try:
+                rail_ticks = int(self.rail_ticks_fn(rail))
+            except Exception:
+                rail_ticks = 0
         if self.on_pose:
             try:
-                self.on_pose([float(value) for value in q], [0] * 6, 0)
+                self.on_pose([float(value) for value in q], ticks, rail_ticks)
             except Exception:
                 pass
 
-    def move(self, target: Sequence[float], *, arm: bool = False, timeout: float = 5.0) -> np.ndarray:
+    def move(self, target: Sequence[float], *, arm: bool = False, timeout: float = 5.0,
+             combo: bool = False) -> np.ndarray:
         self.check()
         target_array = np.round(np.asarray(target, dtype=float), 4)
         if target_array.shape != (6,):
             raise BenchLinkError("pose 6D attendue")
         if encode_error(target_array) is not None:
-            raise BenchLinkError("cible refusée par l'enveloppe OA5 (synthétique)")
+            raise BenchLinkError("cible refusée par l'enveloppe OA6 (synthétique)")
+        if combo:
+            if arm or not self.armed:
+                raise BenchLinkError("COMBO synthétique : banc non armé")
+            if self.rail != 180.0:
+                raise BenchLinkError("COMBO synthétique : rail non retiré")
+            if self.q is None or np.max(np.abs(self.q)) > 1e-6 or np.any(target_array != 0):
+                raise BenchLinkError("COMBO synthétique : HOME requis")
+            start = np.zeros(6)
+            for step in range(0, COMBO_STEPS + 1):
+                self.check()
+                pose = combo_pose(step)
+                error = encode_error(pose)
+                if error:
+                    raise BenchLinkError(f"COMBO synthétique invalide au pas {step} : {error}")
+                if abs(pose[0]) > 7.0 or abs(pose[1]) > 10.0:
+                    raise BenchLinkError("COMBO synthétique hors enveloppe")
+                ticks = preview_pwm(pose)["ticks"]
+                if self.on_pose:
+                    try:
+                        self.on_pose(list(pose), [int(value) for value in ticks],
+                                     int(self.rail_ticks_fn(180.0)) if self.rail_ticks_fn else 0)
+                    except Exception:
+                        pass
+                if self.combo_delay > 0:
+                    time.sleep(self.combo_delay)
+            self.q = np.zeros(6)
+            return self.q.copy()
         if not arm and not self.armed:
             raise BenchLinkError("banc synthétique non armé")
         if self.rail != 180.0 and not arm:
@@ -261,11 +317,13 @@ class SyntheticController(LiveController):
         calibration = S7Calibration.load()
         state_path = (Path(logs_root) if logs_root else Path(__file__).resolve().parent.parent / "logs")
         state_path.mkdir(parents=True, exist_ok=True)
-        poses = PoseBank(state_path=state_path / "campaign_state_synthetic.json")
+        poses = PoseBank(state_path=state_path / "campaign_oa6_v2_synthetic.json")
         visual = VisualModel(calibration)
         link = SyntheticLink(step_delay=0.0 if fast else 0.008,
                              rail_delay=0.0 if fast else 0.01,
-                             steps=4 if fast else 20)
+                             combo_delay=0.0 if fast else 0.02,
+                             steps=4 if fast else 20,
+                             rail_ticks_fn=calibration.rail_ticks)
         super().__init__(cameras=cameras, vision=vision, poses=poses, calibration=calibration,
                          visual=visual, link=link, logs_root=logs_root, synthetic=True,
                          preload_models=False)
@@ -296,12 +354,14 @@ class SyntheticController(LiveController):
         name = "TOP" if view == "TOP" else "SIDE"
         cv.putText(canvas, f"{name} · DONNÉES SYNTHÉTIQUES · aucun matériel", (24, 70),
                    cv.FONT_HERSHEY_SIMPLEX, 0.52, (80, 220, 255), 1, cv.LINE_AA)
-        cv.rectangle(canvas, (240, 215), (430, 325), (70, 180, 120), -1)
-        cv.rectangle(canvas, (430 + int(gap_px), 215), (620 + int(gap_px), 325), (70, 140, 230), -1)
-        cv.line(canvas, (240, 270), (430, 270), (255, 240, 90), 2)
-        cv.line(canvas, (430 + int(gap_px), 270), (620 + int(gap_px), 270), (255, 240, 90), 2)
-        cv.circle(canvas, (430, 270), 5, (0, 255, 255), -1)
-        cv.circle(canvas, (430 + int(gap_px), 270), 5, (0, 255, 255), -1)
+        # T02 reste fixe (hexapode) ; T01 se déplace avec le rail S7.
+        t01_tip = 510 - int(gap_px)
+        cv.rectangle(canvas, (t01_tip - 180, 215), (t01_tip, 325), (70, 180, 120), -1)
+        cv.rectangle(canvas, (510, 215), (700, 325), (70, 140, 230), -1)
+        cv.line(canvas, (t01_tip - 180, 270), (t01_tip, 270), (255, 240, 90), 2)
+        cv.line(canvas, (510, 270), (700, 270), (255, 240, 90), 2)
+        cv.circle(canvas, (t01_tip, 270), 5, (0, 255, 255), -1)
+        cv.circle(canvas, (510, 270), 5, (0, 255, 255), -1)
         cv.putText(canvas, f"écart projeté {gap_px:.1f} px", (250, 380),
                    cv.FONT_HERSHEY_SIMPLEX, 0.55, (230, 235, 240), 1, cv.LINE_AA)
         return canvas
@@ -322,8 +382,11 @@ class SyntheticController(LiveController):
                 "message": f"T01 · T02 synthétiques | X {gap_px:.1f} px · décalage +0.0 px · angle +0.00°",
                 "valid": True,
                 "s": [gap_px, 0.0, 0.0],
-                "tips": [[430.0, 270.0], [430.0 + gap_px, 270.0]],
-                "keypoints": [], "axes": [], "confidence": 0.95, "classes": [0, 0],
+                "tips": [[510.0 - gap_px, 270.0], [510.0, 270.0]],
+                "keypoints": [],
+                "axes": [{"fragment": "T01", "slope": 0.0, "intercept": 270.0},
+                         {"fragment": "T02", "slope": 0.0, "intercept": 270.0}],
+                "confidence": 0.95, "classes": [0, 0],
                 "units": {"s": ["px", "px", "deg"], "tips": "px image 960x540"},
                 "synthetic": True, "timestamp": time.time(),
             })

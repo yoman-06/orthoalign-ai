@@ -157,12 +157,12 @@ class S7Calibration:
         return self.nominal_cad_gap_mm - self.gap(angle_deg, direction)
 
     def rail_pulse_us(self, angle_deg: float) -> float:
-        """Impulsion S7 utilisée par le firmware OA5-S7B (repris de l'archive)."""
+        """Impulsion S7 utilisée par le firmware OA6-P09 (repris de l'archive)."""
         angle = self.check_angle(angle_deg)
         return 500.0 + 1900.0 * angle / 180.0
 
     def rail_ticks(self, angle_deg: float) -> int:
-        """Registre PCA9685 borné, identique au firmware OA5-S7B (CH6)."""
+        """Registre PCA9685 borné, identique au firmware OA6-P09 (CH6)."""
         ticks = int(round(self.rail_pulse_us(angle_deg) * 4096.0 / 20000.0))
         return max(211, min(491, ticks))
 

@@ -21,17 +21,9 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PLAN = ROOT / "config" / "poses30.json"
-DEFAULT_STATE = ROOT / "logs" / "campaign_state.json"
+DEFAULT_STATE = ROOT / "logs" / "campaign_oa6_v2.json"
 EXPECTED_POSES = 30
-AMP_TESTS = (
-    (3.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-    (0.0, 5.0, 0.0, 0.0, 0.0, 0.0),
-    (0.0, 0.0, 2.0, 0.0, 0.0, 0.0),
-    (0.0, 0.0, 0.0, 4.0, 0.0, 0.0),
-    (0.0, 0.0, 0.0, 0.0, 0.78, 0.0),
-    (0.0, 0.0, 0.0, 0.0, 0.0, 1.5),
-)
-
+AMP_TESTS = ((5.2725, 0, 0, 0, 0, 0), (-1.8525, 0, 0, 0, 0, 0), (0, 9.5, 0, 0, 0, 0), (0, -9.5, 0, 0, 0, 0), (0, 0, 2.0425, 0, 0, 0), (0, 0, -2.0425, 0, 0, 0), (0, 0, 0, 7.79, 0, 0), (0, 0, 0, -7.79, 0, 0), (0, 0, 0, 0, 0.9975, 0), (0, 0, 0, 0, -0.9975, 0), (0, 0, 0, 0, 0, 3.135), (0, 0, 0, 0, 0, -3.135))
 
 class PoseBankError(ValueError):
     """Plan de poses absent ou invalide."""
@@ -60,8 +52,8 @@ def load_poses(path: Optional[Path | str] = None) -> Tuple[List[Tuple[float, ...
         raise PoseBankError(f"{len(poses)} poses trouvées, {EXPECTED_POSES} attendues")
     if len(set(poses)) != len(poses):
         raise PoseBankError("les 30 poses doivent être uniques")
-    if len(tests) != 6:
-        raise PoseBankError("six poses d'autotest sont attendues")
+    if len(tests) != 12:
+        raise PoseBankError("douze poses d'autotest sont attendues")
     return poses, tests
 
 

@@ -16,7 +16,7 @@ curl -fsS http://127.0.0.1:5000/api/status | grep -o '"server"[^,]*'
 Si le serveur n'est pas joignable, l'interface affiche l'ancien panneau
 P09_REAL hors ligne. Vérifier `VITE_P09_SERVER`, le tunnel SSH et l'onglet
 **Banc P09**. Si un ancien serveur hybride répond, il ne faut pas l'utiliser
-avec le nouveau cycle OA5-S7B.
+avec le nouveau cycle OA6-P09.
 
 ## Le bouton Armer est grisé
 
@@ -64,8 +64,8 @@ par un moniteur série, un ancien `esp32_bridge_node`, `servo_jog.py` ou un
 autre contrôleur, le fermer. Le seul propriétaire autorisé est le contrôleur
 live.
 
-Si l'armement renvoie `OA5 ACTIVE`, `OA5 FAULT` ou un défaut NVS : ne pas
-effacer la NVS. Vérifier que la carte est bien OA5-S7B et déjà calibrée. Un
+Si l'armement renvoie `OA6 ACTIVE`, `OA6 FAULT` ou un défaut NVS : ne pas
+effacer la NVS. Vérifier que la carte est bien OA6-P09 et déjà calibrée. Un
 défaut après STOP peut nécessiter un cycle d'alimentation encadré.
 
 ## TensorRT / GPU
@@ -151,7 +151,7 @@ tail -40 logs/live/ros_bridge.log
 
 ## S7 ne bouge pas / vérification de recul
 
-- La carte doit être OA5-S7B avec CH6 pour S7, pas un firmware P09_REAL.
+- La carte doit être OA6-P09 avec CH6 pour S7, pas un firmware P09_REAL.
 - Le rail doit être alimenté ; vérifier la tension sous charge et le signal PWM.
 - Ne pas augmenter la tension pour « faire bouger » le servo.
 - Les commandes S7 sont limitées à 120–180° et le firmware exige le retrait de
@@ -174,14 +174,13 @@ Vérifier le lockfile et ne jamais committer `node_modules/`, `dist/` ni les
 caches Playwright. Si le registre par défaut est indisponible, configurer un
 registre accessible, pas un secret dans le dépôt.
 
-## Le navigateur ne rend pas la 3D / WebGL sur le DGX
+## Le navigateur ne rend pas la 3D / WebGL sur le PC
 
-Le serveur React n'effectue pas le rendu. Ouvrir le navigateur dans la session
-graphique du DGX (ou sur un PC WebGL 2) et vérifier l'accélération GPU du
-navigateur (`chrome://gpu`). Pour un affichage distant, utiliser une session
-graphique accélérée (RDP/NoMachine/VNC adapté), pas seulement un port HTTP.
-Le test navigateur Playwright s'exécute en mode logiciel et ne mesure donc pas
-les performances GPU réelles.
+Le serveur WSL n'effectue pas le rendu WebGL. Ouvrir le navigateur dans la
+session Windows du PC (locale ou Sunshine/Moonlight) et vérifier l'accélération
+GPU du navigateur (`chrome://gpu`). SunshineService doit être en cours
+d'exécution. Le test navigateur Playwright s'exécute en mode logiciel et ne
+mesure donc pas les performances GPU réelles.
 
 ## Console : erreurs `ERR_CONNECTION_REFUSED` vers 8000
 
@@ -199,3 +198,38 @@ confondre ce gateway avec le contrôleur matériel.
 - Ne jamais tester le STOP en laissant la maquette sans surveillance.
 - Après tout incident : arrêt matériel, soutien mécanique, inspection, puis
   redémarrage. Ne pas effacer la NVS ni reflasher par réflexe.
+
+## Client ancien, pct ou amplitude
+
+Une page ou un client OA5 qui envoie encore `pct` reçoit
+`Client obsolète, recharger le Twin OA6`. Le sélecteur d'amplitude a été
+supprimé ; l'API refuse `pct`. Reconstruire/rafraîchir le Twin depuis le commit
+OA6 (cache navigateur vidé si nécessaire), sans réintroduire de valeur par
+défaut. Les boutons normaux sont Armer, Fracture, Valider et STOP ; les actions
+contextuelles de reprise ne doivent pas être transformées en sélection de
+scénario.
+
+## Autotests, COMBO et plan
+
+Le plan OA6 doit contenir exactement **30 poses et 12 autotests**, avec
+l'empreinte canonique `00169df9…`. `CHECK_SYSTEM.sh --fast` signale un plan
+différent. Un firmware OA5-S7B refuse ou ignore `combo` ; ne pas l'utiliser avec
+le backend OA6. Le firmware OA6-P09 émet des `POS` pendant le COMBO et un `DONE`
+final ; le Twin doit les recevoir pendant BUSY. Un échec de construction Arduino
+se traite avant tout téléversement, jamais par un profil de carte inventé.
+
+## PC, Sunshine et Moonlight
+
+Le Twin est servi par WSL sur `http://127.0.0.1:5173/`. Le navigateur doit être
+un navigateur Windows de la session Sunshine, ou un autre PC WebGL 2. Vérifier
+le service Sunshine :
+
+```bash
+powershell.exe -NoProfile -Command "Get-Service SunshineService"
+```
+
+Si l'URL locale répond dans WSL mais pas dans Windows, vérifier la
+redirection localhost WSL2 et le pare-feu. Si Moonlight ne voit pas le bureau,
+vérifier la session Sunshine, pas le serveur Vite. Le serveur WSL ne rend jamais
+la 3D. Ne pas enregistrer `VITE_USE_ROSBRIDGE=0` pour un test PC : laisser la
+valeur par défaut 1 pour la voie ROS 2.

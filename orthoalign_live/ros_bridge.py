@@ -1,4 +1,4 @@
-"""Pont ROS 2 en lecture seule vers la télémétrie du contrôleur OA5-S7B.
+"""Pont ROS 2 en lecture seule vers la télémétrie du contrôleur OA6-P09.
 
 Le contrôleur reste l'unique propriétaire du matériel. Ce processus lit son
 endpoint HTTP (/api/telemetry) et publie les états sur ROS 2 ; il n'ouvre ni
@@ -280,7 +280,7 @@ class RosBridgeNode:
             "ticks": state.get("ticks"),
             "us": ticks_to_us(state.get("ticks")),
             "rail_ticks": state.get("rail_ticks"),
-            "source": "consignes firmware OA5-S7B",
+            "source": "consignes firmware OA6-P09",
             "measured": False,
         })
         self._publish_json(self.pub_rail, {

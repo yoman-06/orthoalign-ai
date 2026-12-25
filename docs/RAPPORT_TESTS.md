@@ -1,168 +1,178 @@
-# RAPPORT DE TESTS — INTÉGRATION ORTHOALIGN AI
+# RAPPORT DE TESTS — OA6-P09 / V2, PC SANS DGX
 
-Date des essais : 25 décembre 2026. Résultats sans matériel réel (WSL x86_64,
-Python 3.12.3, ROS 2 Jazzy, Node 22, OpenCV 5.31/ONNX Runtime CPU, pas de
-TensorRT, aucune caméra USB, aucun ESP32). **Aucun mouvement physique n'a été
-exécuté et aucun test matériel n'est déclaré réussi.**
+Essais du **25 décembre 2026** sur le PC Windows + WSL2 Ubuntu 24.04
+(x86_64), sans Jetson connectée, sans caméra USB, sans ESP32, sans DGX et sans
+TensorRT. **Aucun mouvement physique n'a été commandé, aucun flash n'a été
+effectué, aucun test matériel n'est déclaré réussi.**
 
-## Résumé
+Environnement :
 
-| Suite | Commande | Résultat |
-|---|---|---|
-| Backend, 45 tests | `python3 -m pytest -q tests` | **45 passed** |
-| Digital Twin, 8 tests | `python3 -m pytest -q tests` | **8 passed** |
-| TypeScript | `npx tsc -b` | **succès** |
-| Build React/Vite | `npm run build` | **succès** (avertissement de taille de bundle) |
-| ROS 2 (backend) | `colcon build --symlink-install --packages-select orthoalign_interfaces orthoalign_core orthoalign_cpp` | **3 packages OK** |
-| ROS 2 (legacy S7) | `colcon build` dans `orthoalign_p09/ros2_ws` | **2 packages OK** |
-| Syntaxe Python | `python3 -m compileall` | **succès** |
-| Syntaxe Bash | `bash -n` sur les scripts | **succès** |
-| Pont ROS 2 en direct | abonné `rclpy` 5 s | **51 messages / 5 s (~10,2 Hz)**, 10 images / 5 s par topic |
-| E2E navigateur ROS 2 | `npm run test:e2e:synthetic` | **2 cycles complets**, télémétrie ROS 2, aucune erreur de page |
-| Scripts | START/CHECK/STOP et START_DGX | **exécutés** (mode synthétique) |
-| Performance télémétrie | `python3 -m orthoalign_live.performance --mode live` | **9,99 Hz SSE**, RTT HTTP 6,9 ms, âge médian 3,0 ms |
+- Python 3.12.3 ; `.venv` local avec `numpy 1.26.4`, OpenCV `4.11.0`,
+  ONNX Runtime `1.23.2`, Flask 3.0.2, Tornado 6.4, pyserial 3.5, rclpy Jazzy ;
+- Node 22.24.0, npm 10.9.9, Vite 7.3.8, TypeScript 5.9.3 ;
+- ROS 2 Jazzy ; SunshineService Windows **Running** ; accès navigateur Windows
+  à `http://127.0.0.1:5173/` vérifié en HTTP 200 ;
+- Arduino CLI 1.6.1 installé localement, cœur `esp32:esp32@2.0.17`, FQBN
+  documenté `esp32:esp32:esp32` (ESP32 Dev Module), Adafruit PWM Servo Driver
+  Library 3.0.3 et BusIO 1.17.4.
 
-## Ce qui a été réellement vérifié
+## Résultats
 
-### Tests unitaires et d'intégration backend
+| Suite | Résultat |
+|---|---|
+| Backend, 53 tests (venv V2) | **53 passed**, 39,74 s |
+| Backend, tests C++ OA6 intégrés | **test6 : 126/126 contrôles OK**, cycle et watchdog OK |
+| Digital Twin, 8 tests | **8 passed** |
+| TypeScript / build Vite | **succès** |
+| E2E navigateur, source **WebSocket** | **2 cycles complets**, `E2E SYNTHÉTIQUE OK` |
+| E2E navigateur, source **ROS 2** | **2 cycles complets**, `E2E SYNTHÉTIQUE OK` |
+| Pont ROS 2 en direct 5 s | **51 états / 5 s (~10,2 Hz)**, 10 images / 5 s |
+| Télémétrie synthétique | **10,0 Hz**, âge p95 3,4 ms, RTT HTTP 4,7 ms |
+| Compilation Arduino OA6-P09 | **succès**, 319 581 octets (24 %) flash, 22 644 (6 %) RAM |
+| Diagnostic `CHECK_SYSTEM.sh --fast` | bloqueurs **attendus** caméras 0 / ESP32 absent |
+| Tests p09 historiques (venv) | **191 passed, 16 skipped, 2 échecs d'environnement** |
 
-- Calibration S7 : 13 points physiques, interpolation non linéaire, deux
-  courbes d'hystérésis, jeu minimal 3 mm, refus hors plage.
-- 30 poses uniques, 6 poses d'autotest, ordre persistant, aucun doublon avant
-  épuisement, historique borné.
-- Cinématique OA5-S7B : 30 poses × 3 amplitudes × aller/retour valides ; les
-  6 poses d'autotest aux 3 amplitudes validées contre le firmware C++ compilé
-  (108/108 cas identiques) ; refus des poses hors enveloppe.
-- Transformations 3D : 78 groupes rendus (T01, T02, P11, chariot, palonniers,
-  bielles), matrices finies ; extrémités des bielles et palonniers S7 restent
-  attachées ; aucun contact S7 ; translation chariot conforme à la table.
-- Contrôleur complet en mode synthétique : Armer → READY, Simuler → OUT,
-  Valider → NEAR, second cycle sans réarmement, comptes et trajectoires.
-- Gardes : heartbeat, caméras, modèle, verrou d'action, STOP verrouillé.
-- Mesures instables : deux mesures concordantes exigées ; une image vide ne
-  produit pas de mesure.
-- API Flask : status, telemetry, images, actions, génération, refus de
-  confirmation, arrêt accessible.
-- WebSocket : télémétrie, lecture seule, reconnexion, canal heartbeat.
-- Pont ROS 2 : conversions mm/deg → m/rad, ticks → µs, JSON strict sans NaN.
-- Propriétaire unique : verrou `hardware` testé contre l'ancien serveur ;
-  ancien nœud caméra refusé sans `ORTHO_LEGACY_HARDWARE=1`.
-- Protocole OA5 simulé : `limit`, `arm`, trames `ACK`/`POS`/`DONE`, erreurs
-  `ERR`, refus d'enveloppe avant écriture série, STOP sans heartbeat.
-- Vision sur images de démonstration : SEG + OpenCV valide les deux vues ;
-  confiance et mesures px/deg réelles (top : 6,0 px, 0,22° ; side : 21,0 px,
-  2,49°) ; une inférence par vue dans ce cas.
-- GLB : présence des groupes T01/T02/P11/chariot/palonniers/bielles dans le
-  modèle optimisé original.
+## Ce qui a réellement été vérifié
 
-### Tests navigateur (Playwright, Chromium headless)
+### Contrat OA6 V2
 
-Le test `npm run test:e2e:synthetic` : refuse un serveur réel, ouvre l'interface
-originale, attend la télémétrie, ouvre **Banc P09**, coche la confirmation,
-clique **Armer**, **Simuler une fracture**, **Valider le retour IK**, vérifie le
-retour, puis exécute un second cycle sans réarmer.
+- Plan `config/poses30.json` : **30 poses + 12 autotests**, empreinte canonique
+  `00169df9b729b1a447552339650877db6d073662c8b32dd00f6ec078945d39f6`.
+- 12 autotests X±, Y±, Z±, roulis±, tangage±, lacet±, chacun avec retour HOME ;
+  COMBO 240 pas de 20 ms, formule de `Combo.h`, HOME final ; T01 retiré.
+- `OA6 READY` avant armement, `OA6 ACTIVE` en garde ; refus d'un ancien OA5.
+- Compatibilité OA6 : `limit`, `arm`, `move`, `rail`, `combo`, `ping`, `stop`,
+  trames POS/DONE 14 champs. Le lien série réel n'a pas été ouvert.
+- API : **pct rejeté** (`Client obsolète`) ; aucune transmission de pct par le
+  panneau ; aucun sélecteur d'amplitude, aucun scénario manuel.
+- Normalement, les boutons sont exactement **Armer** (OFF), **Fracture**
+  (READY/NEAR), **Valider** (OUT), **STOP** toujours. Les actions de reprise
+  restent explicites uniquement dans les phases d'erreur (`Reprendre la mesure`,
+  `Revoir sans mouvement`, `Mesurer puis reculer S7`, `Vérifier puis approcher S7`).
+- Le test E2E vérifie le nombre de boutons normaux (2 : action + STOP), le
+  libellé `Trajet inverse des consignes`, les résidus non bloquants, l'absence
+  de `Scénario suivant`/`Démo` dans le panneau, l'absence d'amplitude et de
+  liste déroulante, et que STOP reste actif pendant l'armement.
+- Refus STOP : le serveur accepte STOP alors que `busy` est tenu ; l'onglet
+  fermé ouvre le heartbeat et le contrôleur se verrouille.
 
-Résultat : **E2E SYNTHÉTIQUE OK**, source `ros2`, deux cycles, 78 matrices
-appliquées par le ThreeViewport, T01 à −0,0060 m à 180° puis +0,0100 m à 120°,
-deux images caméra, section retour et mesures présentes. Aucun bouton
-« Scénario suivant » ni libellé « Démo » dans la campagne. La capture est dans
-le dépôt twin : `docs/screenshots/live-campaign-synthetic.png`.
+### Critères de vision et sécurité
 
-Le serveur en mode synthétique (sans inférence, sans caméra) est explicitement
-affiché dans l'interface, les topics et les journaux.
+- Le `TOLERANCE_PX` global a été supprimé. Chaque étape a son critère :
+  - proximité : deux acquisitions fraîches, jeu inférieur au retrait, T02 stable ;
+  - recul : médiane de 3 acquisitions, jeu > 3 px, T01 mobile > 3 px, T02
+    stable ≤ 3 px, axes T01/T02 stables ;
+  - bilan : résidus médians affichés, jamais bloquants.
+- Rejet d'une valeur aberrante par médiane et par axe ; une vue figée lève une
+  erreur et verrouille STOP ; une mesure manquante reste `null`/indisponible.
+- Tests ajoutés : recul réel bruité accepté, faux recul (T02 mobile) refusé,
+  erreur d'axe de masque refusée, outlier rejeté, résidu final imparfait
+  (latéral 7 px, angle 4°) accepté, détection absente refusée, vue figée
+  verrouillée, perte heartbeat en banc armé, STOP pendant opération.
+- Aucune détection de vis dans le chemin live ; aucune silhouette n'est
+  recopiée. Les mesures restent px/deg. Le repli **OpenCV pur** en l'absence
+  totale de masque SEG n'est pas activé ; le chemin testé est SEG+OpenCV, avec
+  essais ROI/CLAHE, morphologie, composantes connexes et ajustement robuste.
+- Le champ `method` distingue `SEG+OpenCV`, `SEG+OpenCV partiel` et
+  `mesure invalide`.
 
-### Mesures de performance (machine de test)
+### API, télémétrie, ROS 2 et Twin
 
-- `orthoalign_live.performance --mode offline` : deux images 960×540, CPU ONNX.
-  Analyse complète 598,1 ms / 568,9 ms ; appels d'inférence 568,0 ms / 554,2 ms ;
-  OpenCV/Python hors appels 30,1 ms / 14,7 ms. Ce ne sont pas des temps Jetson
-  GPU.
-- `--mode live` (mode synthétique) : SSE 9,99 Hz, période médiane 100,1 ms,
-  maximum 104,9 ms, RTT `/api/status` 6,9 ms, âge médian 3,0 ms, p95 5,3 ms,
-  RSS du serveur 117,4 Mo. Ces chiffres ne mesurent ni le GPU, ni les caméras,
-  ni la latence réseau DGX.
-- Pont ROS 2 : 51 états / 5 s (~10,2 Hz) et 10 images / 5 s par topic images.
-- Outils disponibles : `python3 -m orthoalign_live.check_gpu` (moteur réel,
-  préchargement, temps), `python3 -m orthoalign_live.performance` (analyse
-  hors ligne et direct), logs `logs/live/`, `api/status` (FPS caméra mesurés,
-  temps d'inférence, RSS).
+- API, images, actions, génération, confirmation, verrous, heartbeat, canal
+  WebSocket dédié et SSE testés.
+- Pont ROS 2 en lecture seule : 51 états/5 s, images compressées, types
+  `Pose6D`/`Esp32State`, conversions mm/deg → m/rad. Aucune commande moteur
+  n'est souscrite.
+- Twin original : E2E deux cycles en WebSocket puis en ROS 2, source affichée,
+  `data-live-*`, 78 matrices, T01 à 180°/−0,0060 m puis 120°/+0,0100 m,
+  deux vues, trajet inverse, résidus, STOP. Les captures de préparation sont
+  explicitement synthétiques.
+- `VITE_USE_ROSBRIDGE=0` n'a été utilisé que par variables d'environnement de
+  test ; aucun fichier persistant ne contient 0. Le build final et la démo
+  utilisent ROS 2 (`VITE_USE_ROSBRIDGE=1`).
+- SunshineService était en cours ; l'interface est servie par WSL et a été
+  ouverte/testée dans Chromium headless (SwiftShader). Le rendu GPU WebGL réel
+  dans une session Sunshine/Moonlight n'a pas été mesuré.
 
-## Couverture des 20 tests demandés
+### Arduino
 
-| # | Test demandé | Statut | Preuve / limite |
-|---|---|---|---|
-| 1 | Syntaxe Python | Réussi | `compileall`, 45 tests |
-| 2 | Imports | Réussi | tests, preflight, démarrage |
-| 3 | Build TypeScript | Réussi | `tsc -b` |
-| 4 | Build React/Vite | Réussi | `npm run build` |
-| 5 | Build ROS 2 | Réussi | colcon, 5 packages |
-| 6 | 30 scénarios | Réussi | 30 uniques, ordre sans répétition |
-| 7 | Trajectoires aller/retour | Réussi | tests poses et contrôleur |
-| 8 | Limites cinématiques | Réussi | oracle C++ OA5, 108/108 |
-| 9 | Protocole ESP32 simulé | Réussi | `OA5Link` + stubs firmware |
-| 10 | Publications ROS 2 | Réussi (synthétique) | 51 états/5 s, images, types |
-| 11 | mm/m et deg/rad | Réussi | `test_ros_bridge` |
-| 12 | Transformations GLB | Réussi (logiciel) | noms, bielles, matrices, E2E |
-| 13 | Commandes dashboard | Réussi (synthétique) | Flask + Playwright |
-| 14 | Déconnexions | Réussi (logiciel) | heartbeat, garde, reconnexion |
-| 15 | STOP | Réussi | API, contrôleur, scripts |
-| 16 | Reconnexion WebSocket | Réussi | test dédié |
-| 17 | Absence de conflit processus | Réussi | verrous, refus legacy, arrêt groupe |
-| 18 | Images absentes / instables | Réussi | image vide, séquence instable |
-| 19 | Télémétrie dans ThreeViewport | Réussi (navigateur) | E2E, datasets, capture |
-| 20 | Fonctionnement sans DGX | Partiel | interface testée en local avec mode synthétique ; pas de second PC réel testé |
+- Dossier final : `orthoalign_p09/firmware/OA6_P09/` — cinq fichiers.
+- Compilation réelle avec Arduino CLI 1.6.1, cœur 2.0.17, FQBN
+  `esp32:esp32:esp32`, bibliothèques Adafruit 3.0.3 / 1.17.4.
+- Résultat : 319 581 octets (24 %) de flash programme, 22 644 octets (6 %) de
+  RAM statique. **Compilation uniquement** : la carte réelle doit être confirmée
+  (ce FQBN est celui du modèle ESP32 Dev Module documenté dans le dépôt), et
+  le téléversement est laissé à l'opérateur du 26 décembre.
+- Les tests hôtes C++ (stubs) ne remplacent pas la compilation Arduino ni un
+  essai de carte. La NVS n'a été ni lue en écriture ni effacée.
 
-## Tests non exécutés ou impossibles ici
+## Tests non exécutés / limites
 
-- **Matériel réel** : caméras 2K MJPG, ESP32 CH340, firmware OA5-S7B flashé,
-  NVS, S7 réel, autotest, hexapode, arrêt d'urgence câblé. Non exécutés : aucun
-  matériel n'est présent dans l'environnement de test.
-- **TensorRT/CUDA/Jetson** : aucun binding TensorRT, `trtexec` ni GPU exploitable.
-  Le repli CPU explicite a été vérifié ; le chemin GPU est implémenté et
-  testable sur la Jetson, mais **non mesuré ici**.
-- **Caméras brutes 2K** : aucun flux matériel ; le mode synthétique et les
-  images de démonstration ne remplacent pas l'essai caméra.
-- **Latence réseau DGX→Jetson, rendu WebGL GPU, FPS réels, mémoire Jetson** :
-  non mesurés ici.
-- **Dépannage ROS inter-machines** : le pont a été testé en local ; le réseau
-  DDS du laboratoire reste à valider.
-- **Suite historique `orthoalign_p09/tests`** : non validée dans cet
-  environnement (NumPy système 2.x incompatible avec SciPy 1.x pour la collecte).
-  Le chemin live utilise sa propre suite de 45 tests et le pipeline de vision
-  validé sur les images de démonstration. Ne pas considérer les anciens tests
-  p09 comme exécutés.
-- **Playwright** : le test E2E a été exécuté avec Chromium headless en rendu
-  logiciel (SwiftShader) ; ce n'est pas une mesure GPU.
+- **Matériel** : caméras 2K MJPG, ESP32 CH340, OA6 réellement flashé, NVS,
+  S7, hexapode, autotests physiques, COMBO physique, arrêt matériel, watchdog.
+- **Jetson/TensorRT/CUDA** : aucun binding TensorRT, aucun GPU de calcul ;
+  le repli CPU explicite et le chemin SEG+OpenCV sur images de démonstration
+  sont testés. Les temps GPU/Jetson, FPS caméra réels et empreinte mémoire
+  Jetson restent inconnus.
+- **Flash Arduino** : non effectué ; carte cible à confirmer. Ne pas confondre
+  compilation et test matériel.
+- **OpenCV pur** : fallback sans SEG non activé.
+- **Réseau** : latence Jetson→PC, DDS inter-machines, tunnel SSH réel à valider
+  demain. Le PC a testé le chemin local (même machine) en WebSocket et ROS 2.
+- **Moonlight** : service Sunshine vérifié et URL Windows testée ; stream
+  Moonlight réellement ouvert non testé ici.
+- **Tests p09 historiques** : 191 réussis, 16 ignorés, 2 échecs d'environnement :
+  `test_usb_s7` demande un pseudo-terminal (`/dev/pty` indisponible dans cette
+  session) et `test_native_rgb_with_known_start` invoque le binaire historique
+  `orthoalign_p09/build/refine` (code 127, dépendance native absente). Ces deux
+  échecs ne sont pas dans le chemin OA6 live.
 
 ## Commandes de reproduction
 
 ```bash
-# Backend
-cd ~/orthoalign-ai
-source /opt/ros/jazzy/setup.bash
+cd /home/sa3d/ORTHOALIGN-AI
+source .venv/bin/activate
 python3 -m pytest -q tests
-python3 -m compileall -q orthoalign_live src/orthoalign_core/orthoalign_core
-colcon build --symlink-install --packages-select orthoalign_interfaces orthoalign_core orthoalign_cpp
+# hôtes C++
+D=$(mktemp -d)
+for n in cycle test6; do
+  g++ -std=c++17 -O2 -Iorthoalign_p09/firmware/OA6_P09 \
+    -Itests/firmware_oa5/stubs tests/firmware_oa6/$n.cpp -o "$D/$n"
+done
+"$D/cycle"; WATCH=1 "$D/cycle"
 
-# Digital Twin
-cd ../traumatologie-digitaltwin/traumatologie-digital-twin-main
-npm ci
+# Arduino (outil local dans .tools/arduino)
+export HOME="$PWD/.tools/arduino/home"
+export ARDUINO_CONFIG_FILE="$PWD/.tools/arduino/arduino-cli.yaml"
+.tools/arduino/bin/arduino-cli compile --fqbn esp32:esp32:esp32 \
+  orthoalign_p09/firmware/OA6_P09
+
+# Twin
+cd digitaltwin/traumatologie-digital-twin-main
 npm run build
 python3 -m pytest -q tests
 
-# Banc synthétique + E2E (aucun matériel)
-cd ~/orthoalign-ai && ./START_JETSON.sh --synthetic
-cd ../traumatologie-digitaltwin/traumatologie-digital-twin-main
-npx playwright install chromium
-./START_DGX.sh
+# Démonstration synthétique PC
+cd /home/sa3d/ORTHOALIGN-AI
+source .venv/bin/activate
+bash START_JETSON.sh --synthetic --no-ros
+# autre terminal, Twin sur le PC :
+cd digitaltwin/traumatologie-digital-twin-main
+ORTHO_TWIN_HOST=127.0.0.1 ORTHO_TRANSPORT=direct ORTHO_JETSON_HOST=127.0.0.1 \
+  VITE_USE_ROSBRIDGE=0 bash START_DGX.sh --no-open
+# puis test navigateur (Chromium installé) :
 npm run test:e2e:synthetic
 ```
 
-## Interprétation honnête
+Pour tester la voie ROS 2 sur le PC : lancer le backend sans `--no-ros`, puis le
+Twin sans `VITE_USE_ROSBRIDGE=0` (rosbridge sur 9090). C'est la voie validée par
+le second E2E (`source ros2`). Pour le banc réel, les caméras et le CH340 sont
+sur la Jetson ; ne pas lancer ce backend synthétique avec le matériel.
 
-Les tests logiciels démontrent la logique d'état, les gardes, la chaîne
-vision sur images de démonstration, la publication ROS 2, la télémétrie temps
-réel, le rendu ThreeViewport et le cycle complet dans un navigateur. Ils ne
-démontrent ni la précision physique du banc, ni la calibration réelle des
-servos, ni les performances TensorRT de la Jetson. La table S7 fournie est
-utilisée telle quelle ; le firmware de référence n'a pas été modifié.
+## Interprétation
+
+Les tests logiciels de l'OA6 V2 valident le contrat, les 12+30 entrées, les
+critères de sécurité, la médiane, les protections, la télémétrie, le Twin et
+la compilation Arduino. Ils ne valident ni la précision du banc, ni la NVS, ni
+le câblage, ni le flash, ni le rendu GPU réel. **Aucune validation synthétique
+ne vaut essai physique.**

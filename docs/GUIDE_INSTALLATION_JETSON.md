@@ -74,17 +74,25 @@ ORTHO_SIDE=/dev/v4l/by-path/pci-...-video-index0
 Préférer les chemins `/dev/v4l/by-path/` stables. Inverser TOP/SIDE est possible
 depuis l'interface avant armement (bouton **Inverser TOP/SIDE**, phase OFF).
 
-## 4. ESP32 OA5-S7B
+## 4. ESP32 OA6-P09
 
-La carte de référence est OA5-S7B, CH0–CH5 hexapode, **CH6 = S7**, CH340,
-115200 bauds, PCA9685 0x40. La NVS contient les six calibrations.
+La cible V2 est **OA6-P09**, CH0–CH5 hexapode, **CH6 = S7**, CH340, 115200
+bauds, PCA9685 0x40. La NVS contient les six calibrations. Une carte encore en
+OA5-S7B doit être mise à jour de façon supervisée avant le banc (aucun flash
+automatique depuis les scripts) ; l'ancienne version reste conservée.
 
 - **Ne pas effacer la NVS.**
-- **Ne pas reflasher** une carte déjà en OA5-S7B validée.
-- Ne pas remplacer le firmware de référence par P09_REAL (ancien banc sans rail).
+- **Ne pas reflasher** une carte déjà en OA6-P09 avec NVS validée.
+- Ne pas utiliser OA5 avec la banque 12 tests ni envoyer `combo` à OA5.
+- Ne pas remplacer le firmware par P09_REAL (ancien banc sans rail).
 
-Source de référence conservée pour traçabilité :
-`orthoalign_p09/firmware/OA5_S7B/`. Vérifier l'identité :
+Dossier Arduino cible (cinq fichiers) :
+`orthoalign_p09/firmware/OA6_P09/` — `OA6_P09.ino`, `Banc.h`,
+`Geometrie.h`, `Path.h`, `Combo.h`. La carte documentée pour cette série est
+**ESP32 Dev Module**, Arduino-ESP32 **2.0.17**, bibliothèques Adafruit PWM
+Servo Driver Library et BusIO (voir la compilation préparée). Sélectionner
+toujours la carte réellement branchée, conserver son profil de partitions et
+désactiver l'effacement complet. Vérifier l'identité :
 
 ```bash
 ls -l /dev/serial/by-id/
@@ -92,7 +100,7 @@ ls -l /dev/serial/by-id/
 ```
 
 Au démarrage du contrôleur, aucune trame moteur n'est envoyée. L'identification
-`OA5 READY` et le contrôle NVS sont faits seulement lors du clic **Armer**.
+`OA6 READY` et le contrôle NVS sont faits seulement lors du clic **Armer**.
 
 ## 5. Configuration `.env`
 
@@ -161,7 +169,7 @@ préparation et le journal `logs/live/gpu-check.log`.
 - Les caméras sont libres : `fuser -v /dev/video0 /dev/video1`.
 - Le port série est libre : `fuser -v /dev/serial/by-id/...`.
 - `ORTHO_LEGACY_HARDWARE` n'est pas défini.
-- Le digital twin est lancé sur une autre machine (DGX/PC), pas sur la Jetson
+- Le digital twin est lancé sur le PC (Sunshine/Moonlight), pas sur la Jetson
   avec un rendu WebGL lourd.
 
 ## 9. Lancement

@@ -1,13 +1,14 @@
-"""Contrôleur unique de la campagne OA5-S7B.
+"""Contrôleur unique de la campagne OA6-P09.
 
 Ce processus est le seul propriétaire de l'ESP32 et des deux caméras. Il porte
-le cycle opérateur Armer -> Simuler une fracture -> Valider le retour IK ->
+le cycle opérateur Armer -> Fracture -> Valider ->
 STOP, avec les 30 poses vérifiées, la calibration S7 mémorisée et l'analyse
 SEG + OpenCV. Les autres services (ROS 2, WebSocket, Digital Twin) ne font que
 lire son état ou lui adresser des demandes validées.
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -30,14 +31,20 @@ from .visual import VisualModel
 
 AXES = ("X", "Y", "Z", "Roulis", "Tangage", "Lacet")
 ZERO = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-PERCENTAGES = (30, 65, 100)
-TOLERANCE_PX = np.array([6.0, 5.0, 2.0])
+PERCENTAGES = (100,)
+# Bruit d'acquisition tolérable pour rejeter une valeur aberrante (pas une
+# tolérance d'alignement) : écart, latéral, angle projeté.
+SAMPLE_STABILITY = np.array([8.0, 6.0, 2.5])
+RETRACT_MIN_GAP_PX = 3.0
+T01_MIN_MOVEMENT_PX = 3.0
+T02_MAX_DRIFT_PX = 3.0
+MAX_AXIS_SLOPE_DRIFT = 0.15
 PHASE_ACTIONS: Dict[str, List[Tuple[str, str, bool]]] = {
     "OFF": [("arm", "Armer", True)],
-    "READY": [("simulate", "Simuler une fracture", True)],
-    "NEAR": [("simulate", "Simuler une fracture", True), ("measure", "Mesurer", False)],
+    "READY": [("simulate", "Fracture", True)],
+    "NEAR": [("simulate", "Fracture", True)],
     "MASK": [("measure", "Reprendre la mesure", False)],
-    "OUT": [("return", "Valider le retour IK", True), ("measure", "Mesurer", False)],
+    "OUT": [("return", "Valider", True)],
     "CHECK": [("measure", "Revoir sans mouvement", False)],
     "BASE": [("measure", "Mesurer puis reculer S7", False)],
     "REST": [("resume", "Vérifier puis approcher S7", True)],
@@ -108,13 +115,16 @@ class LiveController:
         self.rail: Optional[float] = None
         self.rail_direction = "return"
         self.rail_target: Optional[float] = None
-        self.percent = 30
+        self.percent = 100
         self.target: Optional[np.ndarray] = None
         self.target_index: Optional[int] = None
         self.features: List[Dict[str, Any]] = []
         self.analysis_stamp: Optional[float] = None
         self.base: Optional[np.ndarray] = None
         self.park: Optional[np.ndarray] = None
+        self.base_features: List[Dict[str, Any]] = []
+        self.park_features: List[Dict[str, Any]] = []
+        self.residual: Optional[Dict[str, Any]] = None
         self.target_observations: Optional[np.ndarray] = None
         self.cycles = int(self.poses.status().get("cycles", 0))
         self.action = ""
@@ -235,7 +245,7 @@ class LiveController:
             if not self.busy.acquire(False):
                 continue
             try:
-                self.link.query("id", "OA5 ACTIVE", timeout=1.5)
+                self.link.query("id", "OA6 ACTIVE", timeout=1.5)
             except Exception as exc:  # noqa: BLE001
                 if not self.abort.is_set():
                     self.request_stop(f"Liaison perdue : {exc}")
@@ -310,6 +320,8 @@ class LiveController:
             rail = self.rail
             rail_direction = self.rail_direction
             trajectory = _json_safe(self.trajectory)
+            residual = _json_safe(self.residual)
+            measurement_checks = _json_safe(self.decision_checks[-12:])
             phase = self.phase
             armed = self.armed
             busy = self.busy.locked()
@@ -337,7 +349,7 @@ class LiveController:
             link_armed = bool(getattr(self.link, "armed", False))
         return {
             "server": "orthoalign_live",
-            "protocol": "OA5-S7B",
+            "protocol": "OA6-P09",
             "synthetic": self.synthetic,
             "session_id": self.session_id,
             "sequence": sequence,
@@ -352,7 +364,7 @@ class LiveController:
             "percent": percent,
             "q": q,
             "pose": q,
-            "pose_source": "trajectoire firmware OA5-S7B · non mesurée par encodeur",
+            "pose_source": "trajectoire firmware OA6-P09 · non mesurée par encodeur",
             "ticks": ticks,
             "rail": rail,
             "rail_direction": rail_direction,
@@ -368,6 +380,8 @@ class LiveController:
             "devices": devices,
             "campaign": campaign,
             "trajectory": trajectory,
+            "residual": residual,
+            "measurement_checks": measurement_checks,
             "actions": actions,
             "primary_action": actions[0] if actions else None,
             "secondary_actions": actions[1:],
@@ -429,7 +443,7 @@ class LiveController:
             "sequence": sequence,
             "stamp_ns": stamp_ns(),
             "stamp_iso": iso_now(),
-            "source": "OA5-S7B" if not self.synthetic else "SYNTHETIC_TEST",
+            "source": "OA6-P09" if not self.synthetic else "SYNTHETIC_TEST",
             "commanded_transform": transforms,
             "transform_error": transform_error,
             "wall_clock": iso_now(),
@@ -465,9 +479,9 @@ class LiveController:
             return False, "opération en cours"
         try:
             if action == "arm":
-                percent = int(payload.get("pct", self.percent))
-                if percent not in PERCENTAGES:
-                    raise ValueError("amplitude 30, 65 ou 100 % requise")
+                if "pct" in payload:
+                    raise ValueError("Client obsolète, recharger le Twin OA6")
+                percent = 100  # fichier déjà dimensionné
                 if armed:
                     raise ValueError("déjà armé")
                 if not models_ready:
@@ -514,7 +528,7 @@ class LiveController:
                     self.cameras.reverse = self.reverse
                 phase = "OFF"
             elif action == "arm":
-                phase = self._do_arm(int(payload.get("pct", self.percent)))
+                phase = self._do_arm(100)
             elif action == "simulate":
                 phase = self._do_simulate()
             elif action == "return":
@@ -608,38 +622,319 @@ class LiveController:
         except OSError:
             pass
 
+    @staticmethod
+    def _feature(features: Sequence[Dict[str, Any]], index: int) -> Optional[Dict[str, Any]]:
+        return features[index] if index < len(features) else None
+
+    @staticmethod
+    def _axis_slope(feature: Optional[Dict[str, Any]], fragment: str) -> Optional[float]:
+        if not feature:
+            return None
+        for axis in feature.get("axes") or []:
+            if isinstance(axis, dict) and axis.get("fragment") == fragment:
+                try:
+                    value = float(axis.get("slope"))
+                except (TypeError, ValueError):
+                    return None
+                return value if math.isfinite(value) else None
+        return None
+
+    @staticmethod
+    def _tip(feature: Optional[Dict[str, Any]], index: int) -> Optional[np.ndarray]:
+        if not feature:
+            return None
+        tips = feature.get("tips") or []
+        if len(tips) != 2:
+            return None
+        try:
+            return np.asarray(tips[index], dtype=float)
+        except (TypeError, ValueError):
+            return None
+
+    def _aggregate(self, samples: Sequence[Dict[str, Any]]) -> Tuple[np.ndarray, List[Dict[str, Any]]]:
+        """Médiane des acquisitions fraîches (aucune valeur inventée)."""
+        q = np.median(np.asarray([sample["q"] for sample in samples], dtype=float), axis=0)
+        features: List[Dict[str, Any]] = []
+        for index, first in enumerate(samples[0]["features"]):
+            item = copy.deepcopy(first)
+            values = np.asarray([sample["features"][index]["s"] for sample in samples], dtype=float)
+            item["s"] = [float(value) for value in np.median(values, axis=0)]
+            confidences = [float(sample["features"][index].get("confidence"))
+                           for sample in samples
+                           if sample["features"][index].get("confidence") is not None]
+            if confidences:
+                item["confidence"] = float(np.median(confidences))
+            median_tips: List[List[float]] = []
+            for tip_index in (0, 1):
+                points = [self._tip(sample["features"][index], tip_index) for sample in samples]
+                points = [point for point in points if point is not None]
+                if len(points) == len(samples):
+                    median_tips.append([float(value) for value in
+                                        np.median(np.asarray(points, dtype=float), axis=0)])
+            if len(median_tips) == 2:
+                item["tips"] = median_tips
+            item["aggregated"] = len(samples)
+            features.append(item)
+        return q, features
+
+    def _stable(self, samples: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if len(samples) < 2:
+            return list(samples)
+        matrix = np.asarray([[feature["s"] for feature in sample["features"]]
+                             for sample in samples], dtype=float)
+        median = np.median(matrix, axis=0)
+        inliers: List[Dict[str, Any]] = []
+        for sample, values in zip(samples, matrix):
+            if np.all(np.abs(values - median) <= SAMPLE_STABILITY[None, :]):
+                inliers.append(sample)
+        # Un masque qui conserve le jeu mais change l'axe des fragments est
+        # aussi une valeur aberrante : les axes sont comparés à leur médiane.
+        for fragment in ("T01", "T02"):
+            slopes = [self._axis_slope(sample["features"][index], fragment)
+                      for index in (0, 1) for sample in samples]
+            if any(slope is None for slope in slopes):
+                continue
+            per_view = [np.asarray([self._axis_slope(sample["features"][index], fragment)
+                                    for sample in samples], dtype=float)
+                        for index in (0, 1)]
+            medians = [float(np.median(values)) for values in per_view]
+            filtered = []
+            for sample in inliers:
+                stable = True
+                for index in (0, 1):
+                    slope = self._axis_slope(sample["features"][index], fragment)
+                    if slope is None or abs(slope - medians[index]) > MAX_AXIS_SLOPE_DRIFT:
+                        stable = False
+                        break
+                if stable:
+                    filtered.append(sample)
+            inliers = filtered
+        if len(inliers) < 2 and len(samples) == 2:
+            # Deux mesures ne permettent pas une médiane robuste : il faut
+            # qu'elles concordent directement.
+            difference = np.abs(matrix[0] - matrix[1])
+            if np.all(difference <= 2.0 * SAMPLE_STABILITY[None, :]):
+                return list(samples)
+        return inliers
+
+    def _reference(self, kind: str) -> Tuple[str, List[Dict[str, Any]]]:
+        if kind == "Retrait":
+            return "référence proche", self.base_features
+        if kind == "Proximité":
+            return "retrait de référence", self.park_features
+        if kind == "Bilan":
+            return "référence proche", self.base_features
+        return "aucune", []
+
+    def _annotate(self, kind: str, features: List[Dict[str, Any]],
+                  reference: Sequence[Dict[str, Any]], cause: str = "") -> None:
+        for index, item in enumerate(features):
+            item["step"] = kind
+            item["cause"] = cause
+            variation: Optional[Dict[str, float]] = None
+            ref = self._feature(list(reference), index) if reference else None
+            if ref and item.get("s") and ref.get("s"):
+                variation = {
+                    "gap_px": float(item["s"][0] - ref["s"][0]),
+                    "lateral_px": float(item["s"][1] - ref["s"][1]),
+                    "angle_deg": float(item["s"][2] - ref["s"][2]),
+                }
+                current_tip = self._tip(item, 0)
+                ref_tip = self._tip(ref, 0)
+                if current_tip is not None and ref_tip is not None:
+                    variation["t01_px"] = float(np.linalg.norm(current_tip - ref_tip))
+                current_t02 = self._tip(item, 1)
+                ref_t02 = self._tip(ref, 1)
+                if current_t02 is not None and ref_t02 is not None:
+                    variation["t02_px"] = float(np.linalg.norm(current_t02 - ref_t02))
+            item["variation"] = variation
+
+    def _retract_safety(self, features: List[Dict[str, Any]]) -> Tuple[bool, str]:
+        failures: List[str] = []
+        for index, item in enumerate(features):
+            base = self._feature(self.base_features, index)
+            base_t01 = self._tip(base, 0)
+            base_t02 = self._tip(base, 1)
+            t01, t02 = self._tip(item, 0), self._tip(item, 1)
+            if base is None or base_t01 is None or base_t02 is None or t01 is None or t02 is None:
+                return False, "référence T01/T02 incomplète sur " + str(item.get("view"))
+            for fragment in ("T01", "T02"):
+                current_axis = self._axis_slope(item, fragment)
+                base_axis = self._axis_slope(base, fragment)
+                if current_axis is None or base_axis is None:
+                    return False, f"{item.get('view')} : axe {fragment} absent"
+                if abs(current_axis - base_axis) > MAX_AXIS_SLOPE_DRIFT:
+                    failures.append(
+                        f"{item.get('view')} : axe {fragment} instable "
+                        f"({current_axis - base_axis:+.3f})")
+            delta_gap = float(item["s"][0] - base["s"][0])
+            t01_move = float(np.linalg.norm(t01 - base_t01))
+            t02_drift = float(np.linalg.norm(t02 - base_t02))
+            if delta_gap <= RETRACT_MIN_GAP_PX:
+                failures.append(f"{item.get('view')} : jeu +{delta_gap:.1f} px (≤ 3 px)")
+            if t01_move <= T01_MIN_MOVEMENT_PX:
+                failures.append(f"{item.get('view')} : T01 n'a pas reculé ({t01_move:.1f} px)")
+            if t02_drift > T02_MAX_DRIFT_PX:
+                failures.append(f"{item.get('view')} : T02 a bougé ({t02_drift:.1f} px)")
+        return (not failures, " ; ".join(failures))
+
+    def _proximity_safety(self, features: List[Dict[str, Any]]) -> Tuple[bool, str]:
+        if not self.park_features:
+            return True, ""
+        failures: List[str] = []
+        for index, item in enumerate(features):
+            park = self._feature(self.park_features, index)
+            base = self._feature(self.base_features, index)
+            t01, t02 = self._tip(item, 0), self._tip(item, 1)
+            park_t01 = self._tip(park, 0)
+            base_t02 = self._tip(base, 1)
+            if park is None or t01 is None or t02 is None or park_t01 is None or base_t02 is None:
+                return False, "référence de proximité incomplète sur " + str(item.get("view"))
+            for fragment in ("T01", "T02"):
+                current_axis = self._axis_slope(item, fragment)
+                base_axis = self._axis_slope(base, fragment)
+                if current_axis is None or base_axis is None:
+                    return False, f"{item.get('view')} : axe {fragment} absent"
+                if abs(current_axis - base_axis) > MAX_AXIS_SLOPE_DRIFT:
+                    failures.append(
+                        f"{item.get('view')} : axe {fragment} instable "
+                        f"({current_axis - base_axis:+.3f})")
+            gap = float(item["s"][0])
+            if not gap < float(park["s"][0]) - 3.0:
+                failures.append(f"{item.get('view')} : T01 n'est pas revenu près de T02")
+            t01_move = float(np.linalg.norm(t01 - park_t01))
+            if t01_move <= T01_MIN_MOVEMENT_PX:
+                failures.append(f"{item.get('view')} : approche T01 insuffisante ({t01_move:.1f} px)")
+            t02_drift = float(np.linalg.norm(t02 - base_t02))
+            if t02_drift > T02_MAX_DRIFT_PX:
+                failures.append(f"{item.get('view')} : T02 a bougé ({t02_drift:.1f} px)")
+        return (not failures, " ; ".join(failures))
+
     def _observe(self, kind: str) -> Optional[np.ndarray]:
-        history: List[Tuple[int, np.ndarray]] = []
+        """Acquisition fraîche bornée.
+
+        La médiane n'est calculée qu'après rejet des valeurs aberrantes. Les
+        critères de sécurité sont propres à chaque étape : le recul compare T01
+        et T02 à la référence proche ; l'approche compare le jeu au retrait ; le
+        bilan final affiche les résidus sans jamais les rendre bloquants.
+        """
+        if kind == "Fracture":
+            why = "Paire absente"
+            for attempt in range(1, 5):
+                self.check()
+                self._set_note(f"{kind} · analyse TOP et SIDE {attempt}/4")
+                q = self._measure()
+                self.check()
+                if q is None:
+                    why = "Masque incomplet"
+                    self._record_decision(kind, attempt, why)
+                    continue
+                features = copy.deepcopy(self.features)
+                self._annotate("Fracture", features, [])
+                with self._state_lock:
+                    self.features = features
+                self.analysis_stamp = time.monotonic()
+                return q
+            self._set_note(why + " · vérifier les vues puis reprendre la mesure")
+            return None
+
+        target = {"Proximité": 2, "Retrait": 3, "Bilan": 3}.get(kind, 2)
+        attempts = {"Proximité": 5, "Retrait": 7, "Bilan": 4}.get(kind, 4)
+        required = {"Proximité": 2, "Retrait": 2, "Bilan": 1}.get(kind, 2)
+        label, reference = self._reference(kind)
+        samples: List[Dict[str, Any]] = []
         why = "Paire absente"
-        for attempt in range(1, 5):
+        for attempt in range(1, attempts + 1):
             self.check()
-            self._set_note(f"{kind} · analyse TOP et SIDE {attempt}/4")
+            self._set_note(f"{kind} · analyse TOP et SIDE {attempt}/{attempts}")
             q = self._measure()
             self.check()
             if q is None:
                 why = "Masque incomplet"
+                self._record_decision(kind, attempt, why)
                 continue
-            if kind == "Fracture":
-                return q
-            expected = self.base if kind == "Proximité" else self.park
-            if kind == "Retrait" and self.base is not None:
-                gap = q[:, 0] - self.base[:, 0]
-                if not np.all(gap > 3.0):
-                    history.clear()
-                    why = "Retrait non confirmé sur les deux vues"
-                    continue
-            if expected is not None and np.any(np.abs(q - expected) > TOLERANCE_PX):
-                diff = np.round(q - expected, 1).tolist()
-                why = f"Écart à la référence TOP/SIDE · {diff}"
+            features = copy.deepcopy(self.features)
+            if len(features) != 2 or not all(item.get("valid") and item.get("s") for item in features):
+                why = "Mesure incomplète"
+                self._record_decision(kind, attempt, why)
                 continue
-            if any(attempt - previous_attempt <= 2
-                   and np.all(np.abs(value - q) <= TOLERANCE_PX)
-                   for previous_attempt, value in history):
-                return q
-            history.append((attempt, q))
-            why = "Deux mesures concordantes requises"
+            if any(self._tip(features[index], tip_index) is None
+                   for index in (0, 1) for tip_index in (0, 1)):
+                why = "Extrémités T01/T02 absentes"
+                self._record_decision(kind, attempt, why)
+                continue
+            samples.append({"q": np.asarray(q, dtype=float), "features": features})
+            clean = self._stable(samples)
+            if len(samples) < target:
+                why = "Acquisitions fraîches insuffisantes"
+                self._record_decision(kind, attempt, why)
+                continue
+            if len(clean) < required:
+                why = "Valeurs aberrantes rejetées (moins de deux concordantes)"
+                self._record_decision(kind, attempt, why)
+                continue
+            aggregate_q, aggregate = self._aggregate(clean)
+            if kind == "Retrait":
+                ok, cause = self._retract_safety(aggregate)
+            elif kind == "Proximité":
+                ok, cause = self._proximity_safety(aggregate)
+            else:
+                ok, cause = True, ""
+            if not ok:
+                why = cause or "Critère de sécurité non satisfait"
+                self._record_decision(kind, attempt, why)
+                continue
+            self._annotate(kind, aggregate, reference)
+            with self._state_lock:
+                self.features = aggregate
+            self.analysis_stamp = time.monotonic()
+            self._save_analysis(aggregate)
+            self._record_decision(kind, attempt, "accepté", ok=True)
+            return aggregate_q
+        if kind == "Bilan" and samples:
+            clean = self._stable(samples) or samples
+            aggregate_q, aggregate = self._aggregate(clean)
+            self._annotate(kind, aggregate, reference)
+            with self._state_lock:
+                self.features = aggregate
+            self.analysis_stamp = time.monotonic()
+            self._save_analysis(aggregate)
+            self._record_decision(kind, attempts, "accepté en fin de bilan", ok=True)
+            return aggregate_q
         self._set_note(why + " · vérifier les vues puis reprendre la mesure")
         return None
+
+    def _record_decision(self, kind: str, attempt: int, cause: str, ok: bool = False) -> None:
+        self.decision_checks.append({
+            "step": kind,
+            "attempt": int(attempt),
+            "accepted": bool(ok),
+            "cause": str(cause),
+            "at": iso_now(),
+        })
+        del self.decision_checks[:-80]
+
+    def _residual_from(self, features: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not self.base_features:
+            return None
+        views: List[Dict[str, Any]] = []
+        for index, item in enumerate(features):
+            base = self._feature(self.base_features, index)
+            if base is None or not item.get("s") or not base.get("s"):
+                continue
+            views.append({
+                "view": item.get("view"),
+                "s": [float(value) for value in item["s"]],
+                "base_s": [float(value) for value in base["s"]],
+                "delta": {
+                    "gap_px": float(item["s"][0] - base["s"][0]),
+                    "lateral_px": float(item["s"][1] - base["s"][1]),
+                    "angle_deg": float(item["s"][2] - base["s"][2]),
+                },
+                "cause": "Résidu de retour, non bloquant" if item.get("valid") else "Mesure indisponible",
+            })
+        return {"available": bool(views), "step": "Bilan", "views": views,
+                "message": "Résidus de retour observés" if views else "Mesure finale indisponible"}
 
     def _move(self, target: Sequence[float]) -> np.ndarray:
         if self.rail is None or abs(self.rail - 180.0) > 1e-6:
@@ -695,7 +990,7 @@ class LiveController:
 
     def _do_arm(self, percent: int) -> str:
         self._camera_pair()
-        self._set_note("Armement · ouverture du port OA5-S7B")
+        self._set_note("Armement · ouverture du port OA6-P09")
         # Le heartbeat est déjà contrôlé par le serveur; le lien ajoute camera + UI.
         self.link.open()
         self.link.query("limit 120", "LIMIT 120")
@@ -707,11 +1002,20 @@ class LiveController:
             self.rail_direction = "return"
             self.rail_target = 180.0
             self.rail_ticks = self.calibration.rail_ticks(180.0)
-        for label, test in zip(AXES, self.poses.tests):
+        labels = [axis + sign for axis in AXES for sign in (" +", " −")]
+        require(len(self.poses.tests)==len(labels), "12 tests attendus")
+        for label, test in zip(labels, self.poses.tests):
             target = scaled_pose(test, percent)
             self._set_note("Autotest · " + label)
             self._move(target)
             self._move(ZERO)
+        self.check()
+        require(self.rail == 180 and self.closeable(), "COMBO exige HOME et rail retiré")
+        self._set_note("Autotest · COMBO 6 DDL")
+        home = self.link.move(ZERO, combo=True)
+        with self._state_lock:
+            self.q = np.asarray(home, dtype=float)
+        self.check()
         self._set_note("Test S7 · approche vers 120 deg")
         self._slide(120.0)
         self._set_note("Référence visuelle proche")
@@ -723,6 +1027,8 @@ class LiveController:
         if measured is None:
             return "BASE"
         self.base = measured
+        with self._state_lock:
+            self.base_features = copy.deepcopy(self.features)
         self._set_note("Référence proche enregistrée · retrait de T01 vers 180 deg")
         self._slide(180.0)
         return self._verify_park()
@@ -732,6 +1038,8 @@ class LiveController:
         if measured is None:
             return "CHECK"
         self.park = measured
+        with self._state_lock:
+            self.park_features = copy.deepcopy(self.features)
         self._set_note("Retrait détecté · confirmer visuellement le dégagement avant de simuler")
         return "READY"
 
@@ -752,7 +1060,7 @@ class LiveController:
         selection = self.poses.next_pose()
         target = scaled_pose(selection["pose"], self.percent)
         if not valid_pose(target):
-            raise BenchLinkError("pose sélectionnée hors enveloppe OA5")
+            raise BenchLinkError("pose sélectionnée hors enveloppe OA6")
         trajectory = validate_trajectory(selection["pose"], self.percent)
         if not trajectory.get("valid"):
             raise BenchLinkError(f"trajectoire refusée : {trajectory.get('errors')}")
@@ -761,6 +1069,7 @@ class LiveController:
         self.trajectory = trajectory
         self._set_note("Commande de la fracture · translation axiale puis pose")
         self._clear_observation()
+        self.residual = None
         self._move_axial(target)
         self._move(target)
         self._last_pose_at = time.monotonic()
@@ -808,8 +1117,8 @@ class LiveController:
         return self._final()
 
     def _final(self) -> str:
-        if self._observe("Proximité") is None:
-            return "FINAL"
+        residual = self._observe("Bilan")
+        self.residual = self._residual_from(self.features) if residual is not None else None
         self.cycles += 1
         if self.target is not None and self.trajectory is not None:
             self.poses.increment_cycles()
@@ -818,7 +1127,8 @@ class LiveController:
                 pose=[float(value) for value in self.target],
                 forward=self.trajectory.get("forward", []),
                 returned=self.trajectory.get("return", []), cycles=self.cycles)
-        self._set_note("Retour vérifié en image · contrôler le jeu réel")
+        self._set_note("Retour commandé · résidus disponibles (non bloquants)" if residual is not None
+                       else "Retour commandé · mesure finale indisponible")
         return "NEAR"
 
     def _do_measure(self, phase: str) -> str:
@@ -851,7 +1161,7 @@ class LiveController:
             "cameras": self._camera_status(),
             "link": {"port": getattr(self.link, "device", None),
                      "connected": getattr(self.link, "connected", False),
-                     "protocol": "OA5-S7B", "baud": 115200, "channel_s7": 6},
+                     "protocol": "OA6-P09", "baud": 115200, "channel_s7": 6},
             "calibration": self.calibration.describe(),
             "campaign": self.poses.status(),
             "uom": {"pose": "mm/deg (interne), m/rad (ROS2)", "vision": "px/deg"},
@@ -887,4 +1197,4 @@ def _number(value: float) -> str:
 
 
 # Variable de commodité pour l'import du contrôleur par le serveur.
-DEFAULT_PERCENT = 30
+DEFAULT_PERCENT = 100

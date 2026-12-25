@@ -5,7 +5,7 @@
 1. Allumer la Jetson, vérifier la zone et l'arrêt d'urgence.
 2. Lancer le contrôleur sur la Jetson.
 3. Attendre `API` et `WS` prêts.
-4. Lancer le Digital Twin sur le DGX ou le PC de visualisation.
+4. Lancer le Digital Twin sur le PC (Sunshine/Moonlight), sans DGX.
 5. Ouvrir l'interface, vérifier les caméras et le moteur, puis **Armer**.
 
 Aucun mouvement n'est exécuté avant l'action **Armer** confirmée.
@@ -29,7 +29,7 @@ Le script :
 
 Adresses par défaut : API `http://127.0.0.1:5000`, WS `ws://127.0.0.1:8765`,
 rosbridge `ws://127.0.0.1:9090`. Si `ORTHO_API_HOST=0.0.0.0`, le script affiche
-l'adresse LAN à mettre dans `VITE_P09_SERVER` côté DGX.
+l'adresse LAN à mettre dans `VITE_P09_SERVER` côté PC.
 
 ### Modes utiles
 
@@ -44,7 +44,7 @@ ORTHO_SKIP_GPU_PREPARE=1 ./START_JETSON.sh
 Le mode `--synthetic` ne doit jamais être présenté comme un essai du banc : il
 est étiqueté `SYNTHETIC_TEST` dans l'API, le WebSocket, les topics et l'UI.
 
-## DGX ou PC de visualisation
+## PC de visualisation (Sunshine/Moonlight)
 
 ```bash
 cd traumatologie-digitaltwin/traumatologie-digital-twin-main
@@ -66,14 +66,16 @@ ORTHO_TRANSPORT=ssh
 ORTHO_JETSON_SSH=myi@192.168.1.42
 ```
 
-Le script vérifie la liaison, construit l'application, choisit les points
-d'accès Vite, lance le serveur et ouvre le navigateur s'il y a une session
-graphique. Ne pas lancer de second `START_DGX.sh` : un verrou et un contrôle de
-PID l'empêchent.
+Le script vérifie la liaison, construit l'application, démarre Vite preview et
+ouvre le navigateur Windows via `cmd.exe` (sauf `--no-open`) ; sans `cmd.exe`,
+il utilise `xdg-open` si disponible. Ne pas lancer de second `START_DGX.sh` :
+un verrou et un contrôle de PID l'empêchent.
 
-Pour un PC navigateur séparé, ouvrir l'URL affichée `http://<DGX>:5173/`; le
-rendu WebGL est alors effectué par le PC, pas par le DGX. Pour utiliser le GPU
-du DGX, le navigateur doit tourner dans la session graphique accélérée du DGX.
+Avec Sunshine/Moonlight : Sunshine tourne déjà sur ce PC Windows
+(`SunshineService`), se connecter en Moonlight, ouvrir le navigateur dans la
+session Windows sur `http://127.0.0.1:5173/`. Le serveur WSL ne rend pas WebGL ;
+la 3D est calculée par le navigateur du PC. Voir
+[GUIDE_INSTALLATION_PC.md](GUIDE_INSTALLATION_PC.md).
 
 ## Vérifications rapides
 
@@ -83,7 +85,7 @@ curl -fsS http://127.0.0.1:5000/api/health
 curl -fsS http://127.0.0.1:5000/api/status | python3 -m json.tool | head
 ./CHECK_SYSTEM.sh --fast
 
-# ROS 2 (Jetson ou DGX avec le même ROS_DOMAIN_ID)
+# ROS 2 (Jetson ou PC avec le même ROS_DOMAIN_ID)
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ros2 topic list | grep '^/ortho'
@@ -116,9 +118,10 @@ contrôleur se met en STOP par sécurité.
 
 ## Sans DGX
 
-- Un PC avec navigateur WebGL 2 peut ouvrir l'interface servie par la Jetson ;
-  ne pas lancer le rendu Three.js lourd sur la Jetson.
+- Le Twin PC est le seul poste de visualisation ; le serveur WSL ne déporte pas
+  le rendu WebGL, et la Jetson n'est pas utilisée pour le rendu 3D.
 - Le mode `./START_JETSON.sh --synthetic` et le test E2E permettent de valider
-  l'interface et la télémétrie sans la maquette.
-- Un tunnel SSH reste utilisable depuis un PC si le réseau du banc n'est pas
-  accessible en direct.
+  l'interface et la télémétrie sans maquette, sans DGX.
+- Un tunnel SSH reste utilisable si le réseau du banc n'est pas accessible en
+  direct. Ne pas enregistrer `VITE_USE_ROSBRIDGE=0` pour un test PC comme
+  configuration persistante.

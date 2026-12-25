@@ -106,7 +106,7 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
         return jsonify({
             "ok": True,
             "service": "orthoalign_live",
-            "protocol": "OA5-S7B",
+            "protocol": "OA6-P09",
             "synthetic": controller.synthetic,
             "phase": status.get("phase"),
             "models_ready": status.get("models"),
@@ -125,7 +125,7 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
             "model_sha256": model_sha256(),
             "synthetic": controller.synthetic,
             "python": sys.version.split()[0],
-            "protocol": "OA5-S7B",
+            "protocol": "OA6-P09",
             "hardware_owner": "ce processus",
         })
 
@@ -238,7 +238,7 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
     def root() -> Response:
         return jsonify({
             "service": "OrthoAlign live",
-            "hardware": "OA5-S7B",
+            "hardware": "OA6-P09",
             "note": "Interface principale : Digital Twin original. "
                     "Aucune commande moteur sans confirmation opérateur.",
             "endpoints": ["/api/status", "/api/action/arm", "/api/action/simulate",
@@ -269,7 +269,7 @@ def build_runtime(*, logs_root: Optional[Path] = None, camera_pair: Optional[Any
 
 # --------------------------------------------------------------------------- point d'entrée
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Contrôleur OrthoAlign live OA5-S7B")
+    parser = argparse.ArgumentParser(description="Contrôleur OrthoAlign live OA6-P09")
     parser.add_argument("--host", default=os.environ.get("ORTHO_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("ORTHO_API_PORT", "5000")))
     parser.add_argument("--ws-host", default=os.environ.get("ORTHO_WS_HOST", "127.0.0.1"))
@@ -326,7 +326,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from werkzeug.serving import make_server
         server = make_server(args.host, args.port, app, threaded=True)
         print("=" * 68, flush=True)
-        print(f"OrthoAlign live · source={'SYNTHETIC_TEST' if args.synthetic else 'OA5-S7B'}", flush=True)
+        print(f"OrthoAlign live · source={'SYNTHETIC_TEST' if args.synthetic else 'OA6-P09'}", flush=True)
         print(f"API   http://{args.host}:{args.port}/api/status", flush=True)
         print(f"WS    ws://{args.ws_host}:{args.ws_port}/ws", flush=True)
         print(f"SSE   http://{args.host}:{args.port}/telemetry/stream", flush=True)
