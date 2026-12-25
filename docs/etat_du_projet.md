@@ -1,8 +1,28 @@
 # Etat du projet ORTHOALIGN AI
 
-Mis a jour : 2026-12-13. Ce document dit ce qui est **verifie**, ce qui est
+Mis a jour : 2026-12-21 (integration banc P09 hybride). Ce document dit ce qui est **verifie**, ce qui est
 **pret mais non valide**, et ce qui **bloque** — pour eviter de confondre
 « ca compile » et « ca marche ».
+
+
+## Intégration du banc P09 hybride (2026-12-21)
+
+- L'ancien poids unique `weights/best.pt` est retiré. Le pipeline utilise
+  `orthoalign_p09/weights/model.onnx` (SEG 3 classes, ONNX) et
+  `orthoalign_p09/weights/pose.onnx` (POSE T01/T02, 7 repères).
+- Le serveur `hybrid_bench/server.py` expose le flux SEG+POSE et les actions
+  d'alignement/servos ; le même serveur équipe le panneau **Banc P09** du
+  digital twin. La liaison série vise le firmware `P09_REAL`.
+- Vérifié hors ligne : décodage/letterbox, appariement SEG/POSE, convergence de
+  l'asservissement visuel sur 48 scénarios simulés, et inférence du modèle SEG
+  avec le décodeur M3 existant. Le détail est dans `hybrid_bench/README.md`.
+- Non vérifié ici : caméras réelles, NVS/calibration du banc, mouvements
+  physiques. La validation sur banc reste obligatoire avant tout essai moteur.
+
+- Le mode Simulation du twin ne tire plus de fracture aléatoire : il suit la pose
+  réelle du banc P09 et l'écart os/plateforme estimé par SEG+POSE, puis anime le
+  retour vers HOME. Le générateur `sim_plan.py --random` et les champs
+  `random_fracture`/`fracture_seed` du gateway ont été retirés.
 
 ---
 

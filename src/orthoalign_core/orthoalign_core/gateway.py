@@ -40,8 +40,6 @@ class SessionRequest(BaseModel):
     trial_id: str
     max_iterations: int = 10
     mode: str = 'simulation'
-    random_fracture: bool = False
-    fracture_seed: int | None = None
 
 class DecisionRequest(BaseModel):
     decision: str
@@ -164,16 +162,10 @@ class GatewayNode(Node):
         trial_id = data.get('trial_id') or msg.data or 'ORTHO-LOCAL'
         max_iterations = int(data.get('max_iterations', 5))
         mode = str(data.get('mode', 'simulation') or 'simulation').strip().lower()
-        random_fracture = bool(data.get('random_fracture', False))
-        seed_raw = data.get('fracture_seed')
-        try:
-            fracture_seed = int(seed_raw) if seed_raw is not None and str(seed_raw) != '' else None
-        except (TypeError, ValueError):
-            fracture_seed = None
         if mode in ('simulation', 'sim'):
-            ok, info = self.begin_simulation_session(
-                trial_id, max_iterations, random_fracture=random_fracture,
-                fracture_seed=fracture_seed)
+            # La fracture aléatoire est retirée : le twin affiche la pose réelle
+            # mesurée par SEG+POSE (le plan vient du serveur P09).
+            ok, info = self.begin_simulation_session(trial_id, max_iterations)
         elif mode in ('demo', 'vision', 'demo_vision'):
             ok, info = self.begin_demo_session(trial_id, max_iterations)
         else:
@@ -233,21 +225,17 @@ class GatewayNode(Node):
                 continue
         return candidates[0]
 
-    def get_sim_plan(self, force=False, random_fracture=False, seed=None):
-        """Charge (et met en cache) le plan de simulation calculé par les fonctions de Mounir.
+    def get_sim_plan(self, force=False):
+        """Charge (et met en cache) le plan de simulation par défaut (sans fracture aléatoire).
 
-        ``random_fracture=True`` relance le générateur avec une fracture aléatoire
-        (graine éventuellement fournie) et ne réutilise pas le plan en cache.
+        La fracture réelle du mode Simulation vient du banc P09 (SEG+POSE) ; ce
+        plan fixe ne sert qu'aux scénarios de repli quand le banc est absent.
         """
-        if self._sim_plan is not None and not force and not random_fracture:
+        if self._sim_plan is not None and not force:
             return self._sim_plan
         if not self.sim_script.is_file():
             raise FileNotFoundError(f'script de simulation introuvable : {self.sim_script}')
         cmd = [sys.executable, str(self.sim_script), '--compact']
-        if random_fracture:
-            cmd.append('--random')
-            if seed is not None:
-                cmd.extend(['--seed', str(seed)])
         proc = subprocess.run(
             cmd,
             capture_output=True, text=True, timeout=60,
@@ -333,8 +321,7 @@ class GatewayNode(Node):
     def _publish_sim(self, payload):
         self.pub_simulation.publish(String(data=json.dumps(payload, default=lambda o: o.tolist() if hasattr(o, 'tolist') else str(o))))
 
-    def begin_simulation_session(self, trial_id, max_iterations, random_fracture=False,
-                                 fracture_seed=None):
+    def begin_simulation_session(self, trial_id, max_iterations):
         self.session_mode = 'simulation'
         self._reset_session_flags(trial_id)
         self._sim_token += 1
@@ -342,8 +329,7 @@ class GatewayNode(Node):
         self._sim_state = 'planning'
         self._begin_wf1_async()
         try:
-            plan = self.get_sim_plan(force=True, random_fracture=random_fracture,
-                                     seed=fracture_seed)
+            plan = self.get_sim_plan(force=True)
         except Exception as exc:  # noqa: BLE001
             self._sim_state = 'error'
             self.get_logger().error(f'Plan de simulation indisponible : {exc}')
@@ -351,40 +337,31 @@ class GatewayNode(Node):
                                'message': f'Plan de simulation indisponible : {exc}'})
             return False, f'Plan de simulation indisponible : {exc}'
         self._plan_seq += 1
-        if plan.get('random_fracture'):
-            self.plan_id = f'PLAN-RAND-{self._plan_seq:03d}'
-            # La fracture aléatoire expose les poses absolues de la plateforme :
-            # le twin les affiche telles quelles et la décision humaine porte
-            # sur ce plan précis.
-            self.current_pose = dict(plan.get('current_position') or {})
-            self.target_pose = dict(plan.get('target_position') or {})
-        else:
-            self.plan_id = f'PLAN-SIM-{self._plan_seq:03d}'
-            # Le workflow travaille en déplacement relatif à la position home.
-            self.current_pose = {'x': 0.0, 'y': 0.0, 'z': 0.0, 'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0}
-            offset = plan.get('platform_target_offset_mm', {})
-            move = plan.get('proposed_movement', {})
-            self.target_pose = {
-                'x': float(offset.get('x_mm', move.get('delta_x', 0.0))),
-                'y': float(offset.get('y_mm', move.get('delta_y', 0.0))),
-                'z': float(offset.get('z_mm', move.get('delta_z', 0.0))),
-                'roll': float(move.get('delta_roll', 0.0)),
-                'pitch': float(move.get('delta_pitch', 0.0)),
-                'yaw': float(move.get('delta_yaw', 0.0)),
-            }
+        self.plan_id = f'PLAN-SIM-{self._plan_seq:03d}'
+        # Le workflow travaille en déplacement relatif à la position home.
+        self.current_pose = {'x': 0.0, 'y': 0.0, 'z': 0.0, 'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0}
+        offset = plan.get('platform_target_offset_mm', {})
+        move = plan.get('proposed_movement', {})
+        self.target_pose = {
+            'x': float(offset.get('x_mm', move.get('delta_x', 0.0))),
+            'y': float(offset.get('y_mm', move.get('delta_y', 0.0))),
+            'z': float(offset.get('z_mm', move.get('delta_z', 0.0))),
+            'roll': float(move.get('delta_roll', 0.0)),
+            'pitch': float(move.get('delta_pitch', 0.0)),
+            'yaw': float(move.get('delta_yaw', 0.0)),
+        }
         self._sim_state = 'waiting'
         self._publish_sim({
             'type': 'plan', 'session_id': self.session_id, 'plan_id': self.plan_id,
             'state': 'WAIT_DECISION', 'status': 'PLAN_PENDING',
-            'mode': 'simulation', 'random_fracture': bool(plan.get('random_fracture')),
+            'mode': 'simulation', 'random_fracture': False,
             'plan': plan,
         })
         # Le workflow WF1 peut adopter un session_id par callback juste après
         # le Start. On laisse une courte fenêtre avant WF2, sans bloquer le twin.
         threading.Thread(target=self._send_wf2_plan_when_ready,
                          args=(self.session_id,), daemon=True).start()
-        return True, ('Fracture aléatoire générée · plan en attente de validation'
-                      if plan.get('random_fracture') else 'Plan de simulation en attente de validation')
+        return True, 'Plan de simulation en attente de validation'
 
     def _send_wf2_plan_when_ready(self, initial_session_id):
         for _ in range(30):
@@ -625,14 +602,6 @@ class GatewayNode(Node):
                 'gap_initial_mm': self._sim_plan.get('initial_gap_mm'),
                 'gap_target_mm': self._sim_plan.get('final_gap_mm'),
             })
-            if self._sim_plan.get('random_fracture'):
-                wf3_payload.update({
-                    'random_fracture': True,
-                    'fracture_seed': self._sim_plan.get('fracture_seed'),
-                    'initial_gap_mm': self._sim_plan.get('initial_gap_mm'),
-                    'carriage_initial_x_mm': self._sim_plan.get('carriage_initial_x_mm'),
-                    'carriage_x_mm': self._sim_plan.get('carriage_x_mm'),
-                })
         self.send_webhook(self.wf3_url, wf3_payload)
 
     def _send_sim_wf4(self, plan):
@@ -657,13 +626,6 @@ class GatewayNode(Node):
                 'gap_initial_mm': plan.get('initial_gap_mm'),
                 'gap_target_mm': plan.get('final_gap_mm'),
             })
-            if plan.get('random_fracture'):
-                wf4_payload.update({
-                    'random_fracture': True,
-                    'fracture_seed': plan.get('fracture_seed'),
-                    'initial_gap_mm': plan.get('initial_gap_mm'),
-                    'carriage_initial_x_mm': plan.get('carriage_initial_x_mm'),
-                })
         self.send_webhook(self.wf4_url, wf4_payload)
 
     def _run_sim_sequence(self, plan, token):
@@ -882,16 +844,6 @@ class GatewayNode(Node):
                 'gap_initial_mm': plan.get('initial_gap_mm'),
                 'gap_target_mm': plan.get('final_gap_mm'),
             })
-            if plan.get('random_fracture'):
-                wf2_payload.update({
-                    'random_fracture': True,
-                    'fracture_seed': plan.get('fracture_seed'),
-                    'carriage_initial_x_mm': plan.get('carriage_initial_x_mm'),
-                    'current_position': plan.get('current_position'),
-                    'target_position': plan.get('target_position'),
-                    'proposed_movement': plan.get('proposed_movement'),
-                    'servo_horn_delta_deg': plan.get('servo_horn_delta_deg'),
-                })
         self.get_logger().info('WF2 -> Human Validation (plan PENDING)')
         self.send_webhook(self.wf2_url, wf2_payload)
 
@@ -1033,9 +985,7 @@ def start_session(req: SessionRequest):
     # Meme flux que le clic Start via ROS (/ortho/start_request).
     mode = (req.mode or 'simulation').strip().lower()
     if mode in ('simulation', 'sim'):
-        success, msg = node.begin_simulation_session(
-            req.trial_id, req.max_iterations, random_fracture=req.random_fracture,
-            fracture_seed=req.fracture_seed)
+        success, msg = node.begin_simulation_session(req.trial_id, req.max_iterations)
     elif mode in ('demo', 'vision', 'demo_vision'):
         success, msg = node.begin_demo_session(req.trial_id, req.max_iterations)
     else:

@@ -1,0 +1,20 @@
+{
+  "names": {
+    "0": "T01",
+    "1": "T02"
+  },
+  "input": [
+    1,
+    3,
+    768,
+    768
+  ],
+  "outputs": [
+    [
+      1,
+      27,
+      12096
+    ]
+  ],
+  "format": "RGB letterbox 114 /255, NCHW float32, raw, NMS externe"
+}

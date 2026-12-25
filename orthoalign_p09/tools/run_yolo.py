@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""tools/run_yolo.py — M3 : inférence YOLO26s-seg 768 -> runs/<id>/observations.json (source=MODEL).
+"""tools/run_yolo.py — M3 : inférence du modèle SEG hybride 768 -> runs/<id>/observations.json (source=MODEL).
 
-Poids attendus : weights/best.pt (Ultralytics) ou weights/model.onnx (onnxruntime) ; moteur Jetson weights/model.engine via Ultralytics. Si aucun poids n'est présent : code 3
-(essai réel EN ATTENTE), rien n'est inventé.
+Poids attendus : weights/model.onnx (OrthoAlign Hybrid SEG, onnxruntime, NMS externe).
+L'ancien best.pt n'est plus distribué ; le .pt reste accepté pour compatibilité
+(Ultralytics) et weights/model.engine pour le moteur Jetson. Si aucun poids n'est
+présent : code 3 (essai réel EN ATTENTE), rien n'est inventé.
 
 Points examinés (à confirmer sur le VRAI modèle avec `inspect` ; les formats ci-dessous sont des hypothèses codées,
 pas des constats) :

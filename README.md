@@ -27,13 +27,14 @@ Avec `perception:=pipeline`, la mesure se demande explicitement
 prend ~85 s. Voir `docs/integration_pipeline.md`.
 Etat detaille, ce qui est verifie et ce qui bloque : `docs/etat_du_projet.md`.
 
-## Simulation : fracture aléatoire
+## Simulation : fracture réelle mesurée par SEG+POSE
 
-En mode Simulation, le bouton **Nouvelle fracture** (Paramètres) ou
-**Fracture aléatoire** (Workflows) tire une fracture réalisable (positions
-initiales du chariot et de la plateforme), puis les algorithmes M4 de
-`orthoalign_p09` calculent le plan et la maquette l'anime après validation.
-Voir `docs/simulation_fracture.md`.
+Le mode Simulation n'utilise plus de fracture aléatoire. La caméra démarre dans
+les deux modes ; les modèles SEG+POSE du banc P09 mesurent la pose plateforme et
+l'écart os/plateforme, le twin cale les fragments sur cette position réelle puis
+anime le réalignement vers HOME. La commande physique des servos reste portée
+par les actions `ALIGN`/`Analyser` du panneau Banc P09. Voir
+`docs/simulation_fracture.md`.
 
 ## Mesure réelle et pont vers le digital twin
 
@@ -72,6 +73,27 @@ Le mode est activé par `use_hardcoded_plan: true` dans
 `src/orthoalign_core/config/params.yaml`. Les modifications du fichier sont
 rechargées à chaud : elles s'appliquent à la session suivante et au prochain
 rafraîchissement du twin.
+
+
+## Banc P09 hybride : SEG + POSE + servos
+
+L'ancien modèle de segmentation `best.pt` est remplacé par deux modèles ONNX
+(`orthoalign_p09/weights/model.onnx` et `pose.onnx`) et un serveur de banc
+autonome :
+
+    python3 hybrid_bench/server.py
+
+Il expose le flux caméra, le panneau P09 et les actions d'alignement
+(`vision`, `arm`, `probe`, `home`, `auto`, `reference`, `cal`, `fracture`,
+`estimate`, `align`, `approach`, `stop`). Le calcul d'alignement (asservissement
+visuel sur 28 repères) et la liaison série sont dans `hybrid_bench/` ; le
+firmware P09_REAL est dans `orthoalign_p09/firmware/P09_REAL/`. Voir
+`hybrid_bench/README.md` et `docs/P09_REAL_LIRE_AVANT_ESSAI.md`.
+
+Le digital twin (`traumatologie-digital-twin`) consomme le même serveur via le
+panneau **Banc P09**. Le pipeline M3/M3T/M4 reste disponible pour la mesure 3D
+hors ligne ; `run_yolo.py` utilise désormais le modèle SEG ONNX quand
+`weights/model.onnx` est présent.
 
 ## Assembly-day checks
     ros2 service call /hexapod/home std_srvs/srv/Trigger

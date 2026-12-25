@@ -1,100 +1,54 @@
-# Simulation : fracture aléatoire et réalignement
+# Simulation : fracture réelle et réalignement
 
-Le mode **Simulation** du twin propose maintenant une **fracture aléatoire** :
-à chaque clic, les deux porteurs (chariot S7 et plateforme P11) sont déplacés
-dans leur domaine, les fragments restent solidaires de leurs porteurs, puis les
-algorithmes M4 de `orthoalign_p09` calculent et exécutent le réalignement.
+Le mode **Simulation** du digital twin ne tire plus de fracture aléatoire. La
+fracture affichée est celle du banc réel : la caméra démarre dans les deux modes
+(Simulation et Démo), les modèles SEG+POSE mesurent l'os, puis la maquette
+applique cette pose réelle et anime le retour vers HOME.
 
-## Utilisation
+## Chaîne
 
-1. Rester en mode **Simulation**.
-2. Ouvrir **Paramètres** (ou **Automatisation → Workflows**).
-3. Cliquer **Nouvelle fracture** (ou **Fracture aléatoire**).
-   - Une session de simulation démarre, avec un `plan_id` `PLAN-RAND-…`.
-   - Le twin bascule sur la **maquette** et l'affiche dans l'état fracturé.
-   - Le plan M4 est déjà calculé ; cliquer sur **PLAN DE RÉALIGNEMENT** dans
-     le pied de page pour ouvrir le popup et voir les valeurs de la fracture
-     et du plan.
-4. Dans ce popup, cliquer **Valider** pour lancer l'animation d'alignement, ou
-   **Rejeter** / **Annuler** pour ne pas exécuter.
-5. Cliquer **Arrêter** pour terminer la session.
+1. Le twin interroge `GET /p09/status` du serveur P09 (`server.py`). Cette route
+   active la capture des deux caméras et l'aperçu SEG+POSE.
+2. Les 28 repères (2 fragments × 7 points × 2 vues) donnent l'erreur visuelle.
+   La matrice d'axes J, identifiée par `Identifier les axes`, et la référence
+   `HOME` permettent d'estimer :
 
-Chaque clic utilise une nouvelle graine aléatoire ; la graine est affichée
-dans le plan (`fracture_seed`) et permet de rejouer exactement la même fracture.
+       q_os     = position mesurée de l'os (relative au HOME)
+       q_plat   = commande plateforme lue sur l'ESP32
+       offset   = q_os - q_plat
+       cible os = HOME
+       cible plateforme = -offset
 
-## Ce qui est aléatoire
+   Sans calibration, `offset = 0` : l'os est supposé solidaire de la plateforme
+   et le twin affiche la pose plateforme.
+3. `GET /p09/alignment-plan` construit la géométrie 3D avec les données CAO
+   (`orthoalign_p09/config/frames.yaml`, `mounts.yaml`, `assets/mesh_frames.yaml`,
+   copiées dans `hybrid/cad/`). Le plan contient les transformations initiales
+   (fracture réelle) et une trajectoire de réalignement.
+4. Le twin applique les transformations initiales à la maquette et démarre
+   automatiquement l'animation du réalignement 3D.
+5. Le mouvement physique des six servos reste déclenché par le panneau
+   **Banc P09** : `Analyser` calcule sans bouger, `ALIGN · mouvement réel`
+   calcule et envoie les consignes, avec les cases d'habilitation et le
+   heartbeat. `STOP` fige les sorties.
 
-La graine pilote :
+## Ce qui a été retiré
 
-- la position initiale du **chariot S7** : 0 à 8 mm (dans la course de
-  10,074 mm) ;
-- la pose initiale de la **plateforme P11** : translations
-  x ±2 mm, y ±4 mm, z ±3 mm et rotations roll/pitch/yaw ±4° autour du home ;
-- le **gap initial** entre les fragments (environ 2,8 à 14 mm) et les
-  défauts latéraux/angulaires correspondants.
+- Le tirage aléatoire de fracture dans `orthoalign_p09/tools/sim_plan.py`
+  (`--random`/`--seed`) ;
+- le bouton `Simuler fracture` du panneau P09 ;
+- les paramètres `random_fracture`/`fracture_seed` du gateway et du serveur
+  d'action P09 ;
+- les entrées « Nouvelle fracture » / « Fracture aléatoire » du twin.
 
-L'état initial est refusé et retiré si la pose P11 ou la trajectoire de
-correction n'est pas atteignable par l'IK/le split M4 ; un autre tirage est
-alors essayé (jusqu'à 64). Le plan retourné est donc toujours réalisable.
-
-La classe simulée est **transversale** (celle des maillages T01/T02 de la
-maquette), avec le montage `roll=0`, la cible `Gc` transversale et un gap final
-de **0,30 mm**.
-
-## Algorithmes utilisés
-
-Le générateur `orthoalign_p09/tools/sim_plan.py` utilise les mêmes fonctions que
-le pipeline de Mounir :
-
-- `control.targets.compute_targets` / `relative_error` : erreur relative F1/F2,
-  `P_now`, `P_star`, deltas ;
-- `control.split.plan_split` : répartition chariot X / plateforme P11 et marge
-  d'admissibilité ;
-- `control.admissibility.Stewart` / `check_pose` / `check_trajectory` : IK six
-  axes, validation de la cible et de la trajectoire ;
-- `config/golden.yaml`, `config/mounts.yaml`, `config/frames.yaml`,
-  `config/carriage.yaml`, `assets/mesh_frames.yaml` : géométrie et cibles.
-
-Le plan contient les transformations finales des groupes GLB (chariot,
-plateforme, palonniers, bielles, T01/T02) et les transformations initiales
-(`initial_transforms`) pour afficher la fracture avant validation. La même
-graine redonne exactement le même plan.
-
-## Vérification de la géométrie STEP
-
-Les mesures du STEP `ORTHOALIGN_AI_P6_Hexapode_Fixe_XZ` ont été recoupées avec
-les valeurs utilisées par la simulation :
-
-- pivot du palonnier S7 : `(-122, 0, 45)` mm, rotule `(-122, 12, 45)` mm ;
-- chariot P07 : `(-78,6295, 0, 50)` mm ;
-- rayon de palonnier 12 mm, bielle P06 : projection XY 45 mm ;
-- P09/P11 et T01/T02 : positions home `W` de `frames.yaml` / `mounts.yaml`.
-
-Aucune de ces valeurs n'a été modifiée. Deux corrections de calcul ont été
-apportées au passage :
-
-- les angles de pose sont maintenant convertis en **Euler Rz·Ry·Rx** (et non
-  lus comme les composantes du vecteur rotation) ;
-- le mouvement proposé est `P_final - P_initial` (et non `P_final - home`) en
-  mode aléatoire, avec les rotations réelles.
-
-## Tests
-
-```bash
-cd orthoalign_p09
-python3 -m pytest -q tests/test_sim_plan.py
-```
-
-Les tests vérifient le scénario historique, la reproductibilité de la graine,
-plusieurs tirages aléatoires, le gap final de 0,30 mm, les transformations
-initiales/finales et la présence des six deltas servos.
+Le plan de repli `sim_plan.py` (home → gap 0,30 mm) reste disponible hors ligne
+quand le banc P09 n'est pas connecté ; il ne contient aucune fracture aléatoire.
 
 ## Limites
 
-- Simulation uniquement : aucune caméra, aucune mesure réelle, aucun servo
-  physique.
-- Une seule classe de fragment (transversale) et un seul montage.
-- Le plan aléatoire reste une **fixture** (`source: SIM_FIXTURE`) ; il ne
-  remplace pas une mesure M1–M4 réelle.
-- Les workflows F-Automation reçoivent les événements comme avant ; si leurs
-  webhooks sont absents (404), le twin continue de fonctionner localement.
+- La position os/plateforme dépend de la calibration du banc (référence HOME,
+  axes) ; sans elle, seul le suivi de la plateforme est affiché.
+- La pose 3D n'est pas une validation physique du modèle SEG+POSE : les modèles
+  POSE sont entraînés sur du synthétique.
+- Le réalignement 3D est une animation ; la sécurité réelle reste dans le
+  firmware P09_REAL, les limites d'enveloppe et les confirmations opérateur.

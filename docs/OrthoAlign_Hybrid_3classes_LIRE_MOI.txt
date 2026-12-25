@@ -1,0 +1,10 @@
+OrthoAlign P09 | Fusion tardive de deux modèles | Simulation et évaluation
+seg/best.pt et seg/best.onnx : fracture 0 transversale, 1 oblique_30, 2 chevron.
+pose/best.pt et pose/best.onnx : rôle 0 T01, 1 T02. Sept repères virtuels CAO par fragment.
+Indices et axes dans reports/keypoints_3d.json en mm. Le montage est inclus dans objets_vers_monde.
+Les scores des repères ne prouvent pas leur visibilité physique. Les symétries peuvent inverser des points.
+POSE entraîné et évalué sur synthétique uniquement. Les aperçus réels sont qualitatifs.
+ONNX standard : voir format.json de chaque modèle. Entrée RGB 768x768, letterbox 114, NCHW float32 /255.
+Appliquer NMS externe. SEG : xywh, 3 scores, 32 coefficients + prototypes. POSE : xywh, 2 scores, 7 triplets.
+La fusion du notebook associe les boîtes des deux sorties. Ce contrôle ne valide ni la pose 3D ni la commande du robot.
+Pas de commande ESP32. Garder les deux sous-dossiers distincts.

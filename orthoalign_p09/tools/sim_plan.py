@@ -6,12 +6,8 @@ MÊMES fonctions de calcul que Mounir (control.targets, control.split,
 control.admissibility.Stewart) pour produire un plan de correction chariot +
 plateforme et la trajectoire 3D de la maquette.
 
-Deux modes :
-  * défaut : le scénario historique home -> gap 0,30 mm (aucun changement) ;
-  * ``--random`` : une fracture aléatoire est créée en déplaçant les porteurs
-    (chariot S7 + plateforme P11) dans leur domaine accessible, puis les mêmes
-    algorithmes M4 calculent le plan de réalignement. La graine est incluse
-    dans le plan et la même graine redonne exactement la même fracture.
+Un seul scénario est conservé : home -> gap 0,30 mm. La fracture réelle du
+digital twin vient du banc P09 (SEG+POSE) et non d'un tirage aléatoire.
 
 La géométrie des fragments, des jambes de l'hexapode et du chariot S7 vient
 des configurations mesurées sur le STEP (``assets/mesh_frames.yaml``,
@@ -19,17 +15,14 @@ des configurations mesurées sur le STEP (``assets/mesh_frames.yaml``,
 ``config/carriage.yaml``). Le mode réel (caméra calibrée, M3T, M4) reste dans
 ``orthoalign_ros2``.
 
-Exemples :
+Exemple :
     python3 tools/sim_plan.py --compact
-    python3 tools/sim_plan.py --compact --random
-    python3 tools/sim_plan.py --compact --random --seed 42
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
-import secrets
 import sys
 from pathlib import Path
 
@@ -280,38 +273,7 @@ def _load_context():
     }
 
 
-def _sample_fracture(ctx, rng):
-    """Tire une fracture réalisable : positions initiales du chariot et de P11.
-
-    La fracture n'est pas un déplacement arbitraire des maillages : ce sont les
-    deux porteurs (chariot S7 et plateforme P11) qui sont décalés dans leur
-    domaine. Les fragments restent solidaires de leurs porteurs, comme sur le
-    banc. Le plan M4 calcule ensuite la correction à partir de cet état.
-    """
-    s7_init_mm = float(rng.uniform(0.0, min(8.0, ctx["max_carriage_mm"])))
-    P_init = ctx["P_home"].copy()
-    P_init[:3, 3] += np.array([
-        rng.uniform(-2.0, 2.0),
-        rng.uniform(-4.0, 4.0),
-        rng.uniform(-3.0, 3.0),
-    ]) * 1e-3
-    R_off = tg.rpy_to_R(*np.radians([
-        rng.uniform(-4.0, 4.0),
-        rng.uniform(-4.0, 4.0),
-        rng.uniform(-4.0, 4.0),
-    ]))
-    P_init[:3, :3] = R_off @ P_init[:3, :3]
-    A_init = tg.Tx(s7_init_mm * 1e-3) @ ctx["A_home"]
-    D_init = P_init @ ctx["M2"]
-    return {
-        "s7_init_mm": s7_init_mm,
-        "P_init": P_init,
-        "A_init": A_init,
-        "D_init": D_init,
-    }
-
-
-def _build_from_state(ctx, state, *, random_fracture, seed=None):
+def _build_from_state(ctx, state):
     """Construit le plan complet depuis un état initial (home ou fracture)."""
     carriage = ctx["carriage"]
     golden = ctx["golden"]
@@ -456,8 +418,7 @@ def _build_from_state(ctx, state, *, random_fracture, seed=None):
     final_err_mm = round(float(np.linalg.norm(E_final[:3, 3]) * 1e3), 6)
     final_err_deg = round(math.degrees(float(np.linalg.norm(tg.log_so3(E_final[:3, :3])))), 6)
 
-    scenario = ("transversale_random_fracture_seed_%d" % seed) if random_fracture \
-        else "transversale_home_to_gap_0p30mm"
+    scenario = "transversale_home_to_gap_0p30mm"
     platform_target_offset = {
         "x_mm": round(float((P_final[0, 3] - P_home[0, 3]) * 1e3), 6),
         "y_mm": round(float((P_final[1, 3] - P_home[1, 3]) * 1e3), 6),
@@ -470,8 +431,8 @@ def _build_from_state(ctx, state, *, random_fracture, seed=None):
         "version": 2,
         "scenario": scenario,
         "source": "SIM_FIXTURE",
-        "random_fracture": bool(random_fracture),
-        "fracture_seed": int(seed) if random_fracture and seed is not None else None,
+        "random_fracture": False,
+        "fracture_seed": None,
         "class_id": 0,
         "class_name": "transversale",
         "mount_roll_deg": 0,
@@ -538,43 +499,23 @@ def _build_from_state(ctx, state, *, random_fracture, seed=None):
     return plan
 
 
-def build_plan(random_fracture: bool = False, seed: int | None = None):
-    """Construit le plan ; en mode aléatoire, réessaie jusqu'à une fracture réalisable."""
+def build_plan():
+    """Construit le plan de repli home -> gap 0,30 mm (sans fracture aléatoire)."""
     ctx = _load_context()
-    if not random_fracture:
-        return _build_from_state(ctx, {
-            "s7_init_mm": 0.0,
-            "P_init": ctx["P_home"],
-            "A_init": ctx["A_home"],
-            "D_init": ctx["D_home"],
-        }, random_fracture=False, seed=None)
-
-    base_seed = int(seed) if seed is not None else int(secrets.randbits(31))
-    rng = np.random.default_rng(base_seed)
-    last_error = None
-    for _ in range(64):
-        state = _sample_fracture(ctx, rng)
-        try:
-            return _build_from_state(ctx, state, random_fracture=True, seed=base_seed)
-        except _Infeasible as exc:
-            last_error = exc
-            continue
-        except ValueError as exc:
-            # ex. cible S7 hors course pour un tirage trop extrême
-            last_error = exc
-            continue
-    raise RuntimeError(f"aucune fracture aléatoire réalisable après 64 essais : {last_error}")
+    return _build_from_state(ctx, {
+        "s7_init_mm": 0.0,
+        "P_init": ctx["P_home"],
+        "A_init": ctx["A_home"],
+        "D_init": ctx["D_home"],
+    })
 
 
 def main():
     ap = argparse.ArgumentParser(description="Plan de simulation ORTHOALIGN (M4 + maquette).")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--compact", action="store_true")
-    ap.add_argument("--random", action="store_true", help="créer une fracture aléatoire et la corriger")
-    ap.add_argument("--seed", type=int, help="graine reproductible pour --random")
     a = ap.parse_args()
-    random_fracture = bool(a.random or a.seed is not None)
-    plan = build_plan(random_fracture=random_fracture, seed=a.seed)
+    plan = build_plan()
     text = json.dumps(plan, ensure_ascii=False, separators=(",", ":") if a.compact else None,
                       indent=None if a.compact else 2,
                       default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
