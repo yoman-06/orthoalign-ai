@@ -10,7 +10,9 @@ ESP32 -> Jetson:
   READY | ACK <cmd> | ERR <code> | POS s w h r p y   (~10 Hz)
 """
 import math
+import os
 import rclpy
+import sys
 import threading
 from rclpy.node import Node
 from std_msgs.msg import Float32MultiArray
@@ -114,6 +116,11 @@ class Esp32Bridge(Node):
 
 
 def main():
+    if os.environ.get("ORTHO_LEGACY_HARDWARE") != "1":
+        print("Ancien esp32_bridge_node désactivé : le contrôleur orthoalign_live est seul "
+              "propriétaire du port ESP32. Pour un essai legacy explicite : "
+              "ORTHO_LEGACY_HARDWARE=1 ros2 run orthoalign_core esp32_bridge_node", file=sys.stderr)
+        return
     rclpy.init()
     node = Esp32Bridge()
     try:

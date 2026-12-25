@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
+#include <cstdio>
 #include <string>
 #include <sstream>
 #include <thread>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <chrono>
 
 class HexapodBridge : public rclcpp::Node {
@@ -230,6 +232,14 @@ private:
 };
 
 int main(int argc, char** argv) {
+    const char* legacy = std::getenv("ORTHO_LEGACY_HARDWARE");
+    if (legacy == nullptr || std::string(legacy) != "1") {
+        std::fprintf(stderr,
+            "Ancien pont hexapod_bridge_cpp désactivé : seul le contrôleur "
+            "orthoalign_live possède le port ESP32. Essai legacy explicite : "
+            "ORTHO_LEGACY_HARDWARE=1.\n");
+        return 0;
+    }
     rclcpp::init(argc, argv);
     rclcpp::spin(std::make_shared<HexapodBridge>());
     rclcpp::shutdown();

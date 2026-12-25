@@ -23,11 +23,11 @@ from . import hardcoded_plan as hp
 #   ros2 run orthoalign_core gateway --ros-args -p webhook_wf1:=https://...
 # WF2 existe en deux exemplaires : "from backend" (plan en attente, pousse par
 # ce gateway) et "from digital twin" (decision humaine, declenchee depuis l'UI).
-WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/test"
-WEBHOOK_WF2 = "https://stg-orch-api.abafusion.ai/webhook/webhook-lcnpchr5pbm6k3akhuziuqc1/test"
-WEBHOOK_WF2_TWIN = "https://stg-orch-api.abafusion.ai/webhook/webhook-d6pf70a8pununhvrfcwbyacg/test2"
-WEBHOOK_WF3 = "https://stg-orch-api.abafusion.ai/webhook/webhook-bomt6fd6imeng1z5itwkj7gf/wf"
-WEBHOOK_WF4 = "https://stg-orch-api.abafusion.ai/webhook/webhook-sg1dk7jh6m0nqb9pdcmag3zi/FINALE"
+WEBHOOK_WF1 = "<configurer via ORTHO_WEBHOOK_WF1>"
+WEBHOOK_WF2 = "<configurer via ORTHO_WEBHOOK_WF2>"
+WEBHOOK_WF2_TWIN = "<configurer via ORTHO_WEBHOOK_WF2_TWIN>"
+WEBHOOK_WF3 = "<configurer via ORTHO_WEBHOOK_WF3>"
+WEBHOOK_WF4 = "<configurer via ORTHO_WEBHOOK_WF4>"
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"

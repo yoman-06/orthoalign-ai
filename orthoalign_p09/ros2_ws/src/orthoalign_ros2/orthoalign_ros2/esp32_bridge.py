@@ -1,4 +1,6 @@
 """No ROS topic writes to USB. All movements are service calls with confirmation."""
+import os
+import sys
 import threading
 import time
 import rclpy
@@ -158,6 +160,12 @@ class Bridge(Node):
         return a
 
 def main():
+    if os.environ.get("ORTHO_LEGACY_HARDWARE") != "1":
+        print("Ancien pont ROS P09 désactivé : le contrôleur orthoalign_live est seul "
+              "propriétaire du port ESP32. Pour un essai legacy explicite : "
+              "ORTHO_LEGACY_HARDWARE=1 ros2 run orthoalign_ros2 orthoalign_esp32_bridge_node",
+              file=sys.stderr)
+        return
     rclpy.init()
     n=Bridge()
     ex=MultiThreadedExecutor(num_threads=6)

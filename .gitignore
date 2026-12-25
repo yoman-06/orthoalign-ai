@@ -4,3 +4,15 @@ log/
 __pycache__/
 *.pt
 logs/
+.pyc
+*.pyc
+*.engine
+engines/
+.env
+.env.local
+.env.*.local
+*.log
+orthoalign_live/native/*.so
+orthoalign_live/native/resize.txt
+
+.venv/
