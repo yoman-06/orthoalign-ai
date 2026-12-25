@@ -26,7 +26,7 @@ done
 mkdir -p logs/run logs/live
 # shellcheck disable=SC1091
 source tools/env_defaults.sh
-load_env_defaults .env
+load_env_defaults .env config/banc.env
 export ORTHO_API_HOST="${ORTHO_API_HOST:-127.0.0.1}"
 export ORTHO_API_PORT="${ORTHO_API_PORT:-5000}"
 export ORTHO_WS_HOST="${ORTHO_WS_HOST:-127.0.0.1}"

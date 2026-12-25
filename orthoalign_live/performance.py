@@ -172,6 +172,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--force", action="store_true",
                         help="autorise le benchmark hors ligne même si le contrôleur est actif")
     args = parser.parse_args(argv)
+    from .devices import load_environment_files
+    load_environment_files()
     report: Dict[str, Any] = {}
     if args.mode in ("offline", "all") and not args.force:
         pid_file = ROOT / "logs" / "run" / "server.pid"

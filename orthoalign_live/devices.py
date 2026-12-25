@@ -263,3 +263,21 @@ def camera_env_summary() -> Dict[str, Any]:
         "has_v4l2_ctl": bool(shutil.which("v4l2-ctl")),
         "has_fuser": bool(shutil.which("fuser")),
     }
+
+
+def load_environment_files() -> None:
+    """Charge .env puis config/banc.env sans écraser l'environnement appelant."""
+    root = Path(__file__).resolve().parent.parent
+    for candidate in (root / ".env", root / "config" / "banc.env"):
+        try:
+            lines = candidate.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for raw in lines:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip(); value = value.strip().strip('"').strip("'")
+            if key and value:
+                os.environ.setdefault(key, value)

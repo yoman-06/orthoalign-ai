@@ -26,6 +26,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--force", action="store_true",
                         help="autorise le chargement même si le contrôleur est actif")
     args = parser.parse_args(argv)
+    from .devices import load_environment_files
+    load_environment_files()
     pid_file = Path(__file__).resolve().parent.parent / "logs" / "run" / "server.pid"
     if not args.force:
         try:
