@@ -101,6 +101,27 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
 
+    @app.post("/api/profile/<mode>")
+    @app.post("/api/range6/event", defaults={"mode": "event"})
+    def range_profile(mode):
+        # Commands originate from the Windows Twin over its loopback SSH tunnel.
+        origin = request.headers.get("Origin")
+        if (request.remote_addr != "127.0.0.1" or request.host.split(":")[0] not in ("127.0.0.1", "localhost")
+                or origin not in ("http://127.0.0.1:5173", "http://localhost:5173")):
+            return jsonify(error="Origine du Twin refusée"), 403
+        owner = request.headers.get("X-Session", "")
+        if not (32 <= len(owner) <= 80 and owner.isascii() and owner.isalnum()):
+            return jsonify(error="Session opérateur absente"), 403
+        try:
+            if mode == "event":
+                return jsonify(controller.range6.event(_json_object(), owner))
+            if mode not in ("preset", "range6"):
+                return jsonify(error="Profil inconnu"), 404
+            controller.range6.select(mode, owner)
+            return jsonify(mode=mode)
+        except Exception as exc:
+            return jsonify(error=str(exc)), 409
+
     @app.get("/api/health")
     def health() -> Response:
         status = controller.status()

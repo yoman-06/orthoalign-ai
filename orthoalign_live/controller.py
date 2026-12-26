@@ -90,6 +90,8 @@ class LiveController:
                  logs_root: Optional[Path | str] = None,
                  preload_models: bool = True,
                  synthetic: bool = False) -> None:
+        from .range6 import RangeProfile
+        self.range6 = RangeProfile(self)
         self.workflows = None
         self.cameras = cameras
         self.vision = vision
@@ -199,6 +201,7 @@ class LiveController:
             self._guard.start()
 
     def close(self) -> None:
+        self.range6.close()
         # Un arrêt de service à l'arrêt n'a pas à verrouiller le firmware :
         # seul un banc armé ou en mouvement doit recevoir STOP.
         if self.armed or self.busy.locked():
@@ -247,6 +250,9 @@ class LiveController:
 
     def _guard_loop(self) -> None:
         while not self._exit.wait(0.45):
+            demo = self.range6.demo
+            if demo and demo.abort.is_set() and self.range6.demo is demo and not self.abort.is_set():
+                self.request_stop(demo.note)
             if self.workflows and self.workflows.active:
                 # Workflow reporting must never interrupt the hardware guard.
                 try:
@@ -277,13 +283,18 @@ class LiveController:
             self.note = f"{reason} · {SAFETY_NOTE}"
             if not already:
                 self.last_error = reason if reason != "STOP" else ""
-        if not already and self.link is not None:
+        demo = self.range6.demo
+        if demo and not demo.abort.is_set():
+            demo.stop(reason)
+        if not demo and not already and self.link is not None:
             sent = self.link.raw_stop()
             self._log_event(f"STOP · envoi série={'ok' if sent else 'impossible'} · {reason}")
         else:
             self._log_event(f"STOP · {reason}")
 
         with self._session_lock:
+            if demo and not (self.workflows and self.workflows.active):
+                self.cameras.stop()
             self._end_session(cancel)
 
     def _end_session(self, cancel: bool) -> None:
@@ -304,8 +315,10 @@ class LiveController:
         if self.busy.acquire(False):
             try:
                 with self._session_lock:
+                    if self.range6.end_idle():
+                        return
                     with self._state_lock:
-                        idle = (self.workflows is not None and self.phase == "OFF"
+                        idle = (self.range6.demo is None and self.workflows is not None and self.phase == "OFF"
                                 and not self.abort.is_set() and not self.armed)
                         if idle:
                             self._generation += 1
@@ -399,7 +412,19 @@ class LiveController:
                              round(time.monotonic() - self._last_pose_at, 3))
             link_connected = bool(getattr(self.link, "connected", False))
             link_armed = bool(getattr(self.link, "armed", False))
+        demo = self.range6.demo
+        if demo:
+            phase, armed, busy = demo.phase, demo.armed, demo.busy.locked()
+            stop, note, generation = demo.abort.is_set(), demo.note, demo.gen
+            if stop:
+                phase, armed = "STOP", False
+            actions = []
+            beat_age = time.monotonic() - demo.beat
+            vision = {**vision, "ready": demo.ready}
+            link_connected, link_armed = demo.verified, armed
+            reverse = demo.reverse
         return {
+            "alignment_profile": "range6" if demo else "preset",
             "server": "orthoalign_live",
             "workflows": self.workflows.status() if self.workflows else None,
             "protocol": "OA6-P09",
@@ -543,6 +568,8 @@ class LiveController:
         if not self.busy.acquire(False):
             return False, "opération en cours"
         try:
+            if self.range6.demo is not None:
+                raise ValueError("Profil Range6 actif")
             if (self.abort.is_set() and not camera_only) or phase != self.phase or generation != self._generation:
                 raise ValueError("Étape périmée")
             if action == "session":
@@ -1290,8 +1317,10 @@ class LiveController:
             import cv2 as cv
             if self.cameras is None:
                 return None
-            physical = int(index) ^ int(self.reverse)
-            image = self.cameras.preview(physical, annotated=annotated)
+            demo = self.range6.demo
+            physical = int(index) ^ int(demo.reverse if demo else self.reverse)
+            display = demo.eye.display if demo and annotated else None
+            image = display[index][0] if display else self.cameras.preview(physical, annotated=annotated and not demo)
             if image is None:
                 if annotated:
                     image = self.cameras.preview(physical, annotated=False)

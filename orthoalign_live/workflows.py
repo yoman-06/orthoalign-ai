@@ -225,9 +225,14 @@ class Workflows:
                        total_frames_received=sum(st["frames"] for st in self.streams.values()),
                        end_timestamp=stamp(), completion_status=result)
             if final:
+                movement = self.plan["proposed_movement"]
+                if isinstance(residual, dict) and residual.get("profile") == "range6":
+                    # The closed loop may finish at an offset from nominal HOME.
+                    start = self.plan["current_position"]
+                    movement = {"delta_" + k: round(data["commanded_position"][k] - start[k], 5) for k in AXES}
                 self._send("WF4", event="FINAL_CORRECTION_COMPLETED", **data,
                            target_position=self.plan["target_position"],
-                           commanded_movement=self.plan["proposed_movement"], execution_status="COMPLETED")
+                           commanded_movement=movement, execution_status="COMPLETED")
 
     def receive(self, wf, data):
         """Accept only observations. Even HUMAN_DECISION never invokes the controller."""

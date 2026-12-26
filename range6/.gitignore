@@ -1,0 +1,4 @@
+logs/
+engines/
+__pycache__/
+*.zip

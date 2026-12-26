@@ -1,0 +1,4 @@
+# Détection automatique. Seulement si nécessaire, enlever le # devant les bons chemins.
+#TOP=/dev/video3
+#SIDE=/dev/video0
+#ESP=/dev/serial/by-id/REMPLACER_PAR_LE_VRAI_NOM
