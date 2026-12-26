@@ -94,14 +94,18 @@ en cas d'échec. Vérifier les retours avant de passer à la session suivante.
    aussi le banc réel en mode matériel, quelle que soit la vue sélectionnée.
 4. Après mesure et vérification IK, WF2 reçoit la proposition. **Rejeter**
    envoie REJECT, refait les mesures et produit un nouveau plan sans mouvement.
-   La cible reste celle du préréglage. **Annuler** verrouille STOP, clôt la
+   La cible reste celle du préréglage. **Annuler** clôt la
    session et envoie CANCEL si une décision est attendue.
 5. **Valider** envoie VALIDATE et lance le retour contrôlé. Après le bilan,
    le contrôleur envoie FINAL_MEASUREMENTS, SESSION_COMPLETED, puis
    FINAL_CORRECTION_COMPLETED. La session logique se termine. Le banc reste
    armé et surveillé en phase NEAR. **STOP** verrouille le contrôleur et
    demande l'arrêt des caméras. Le couple peut persister. Respecter la procédure
-   matérielle d'arrêt. Toute reprise après STOP nécessite inspection et redémarrage.
+   matérielle d'arrêt. Avant armement, en phase OFF au repos, STOP ou Annuler
+   termine simplement la session. Le bouton Démarrer la session réapparaît.
+   Après un arrêt en phase armée ou un défaut, une nouvelle session permet
+   de consulter les caméras. La reprise des mouvements nécessite l'inspection
+   du banc, la résolution du défaut et le redémarrage du service.
 
 ## Limite de mesure
 

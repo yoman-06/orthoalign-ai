@@ -95,6 +95,8 @@ class OA5Link:
                         continue
                     if line.startswith("OA6 "):
                         self._log("RX " + line)
+                        if line == "OA6 FAULT":
+                            raise BenchLinkError("OA6 FAULT · défaut mémorisé par l’ESP32. Consulter le premier ERR série avant toute reprise.")
                         require(line == "OA6 READY",
                                 "état ESP32 " + line + " · vérifier NVS, arrêt d'urgence et firmware OA6-P09")
                         self.verified = True

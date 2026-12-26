@@ -97,6 +97,16 @@ class CameraPair:
 
     # ------------------------------------------------------------------ cycle de vie
     def start(self) -> None:
+        if self.exit:
+            # Let the previous capture release its devices before starting new readers.
+            threads = [t for t in [self._supervisor, *self._readers] if t is not None]
+            for thread in threads:
+                thread.join(timeout=2)
+            if any(thread.is_alive() for thread in threads):
+                raise DeviceError("Arrêt caméra en cours, réessayer dans quelques secondes")
+            self._supervisor = None
+            self._readers.clear()
+            self._reader_devices = [None, None]
         with self._lock:
             if self.enabled:
                 return

@@ -136,6 +136,7 @@ class LiveController:
         self.decision_checks: List[Dict[str, Any]] = []
         self.reverse = False
         self._state_lock = threading.RLock()
+        self._session_lock = threading.Lock()
         self._busy_error = ""
         self._generation = 0
         self._beat = 0.0
@@ -269,28 +270,52 @@ class LiveController:
         with self._state_lock:
             already = self.abort.is_set()
             self.abort.set()
+            self._generation += 1
             self.armed = False
             self.phase = "STOP"
             self.action = "stop"
             self.note = f"{reason} · {SAFETY_NOTE}"
-            self.last_error = reason if reason != "STOP" else ""
+            if not already:
+                self.last_error = reason if reason != "STOP" else ""
         if not already and self.link is not None:
             sent = self.link.raw_stop()
             self._log_event(f"STOP · envoi série={'ok' if sent else 'impossible'} · {reason}")
         else:
             self._log_event(f"STOP · {reason}")
 
-        if self.workflows and not already:
-            if cancel:
-                self.workflows.decide("CANCEL")
+        with self._session_lock:
+            self._end_session(cancel)
+
+    def _end_session(self, cancel: bool) -> None:
+        if self.workflows and self.workflows.active:
             try:
+                if cancel:
+                    self.workflows.decide("CANCEL")
                 self.workflows.observe(self._camera_status())
-            except Exception as exc:
-                self._log_event(f"WF1 · état caméra indisponible : {exc}")
             finally:
-                self.workflows.finish("CANCELLED" if cancel else "INTERRUPTED")
-                if hasattr(self.cameras, "stop"):
-                    self.cameras.stop()
+                try:
+                    self.workflows.finish("CANCELLED" if cancel else "INTERRUPTED")
+                finally:
+                    if hasattr(self.cameras, "stop"):
+                        self.cameras.stop()
+
+    def operator_stop(self, cancel: bool = False) -> None:
+        # Before arming, ending acquisition needs no serial command.
+        if self.busy.acquire(False):
+            try:
+                with self._session_lock:
+                    with self._state_lock:
+                        idle = (self.workflows is not None and self.phase == "OFF"
+                                and not self.abort.is_set() and not self.armed)
+                        if idle:
+                            self._generation += 1
+                            self.note = "Session terminée · prête pour une nouvelle acquisition"
+                    if idle:
+                        self._end_session(True)
+                        return
+            finally:
+                self.busy.release()
+        self.request_stop("Annulation opérateur" if cancel else "STOP opérateur", cancel=cancel)
 
     # ------------------------------------------------------------------ états / actions
     def _actions(self, phase: str) -> List[Dict[str, Any]]:
@@ -488,14 +513,14 @@ class LiveController:
             armed = self.armed
             models_ready = bool(self._models_status().get("ready"))
         if action in ("stop", "cancel"):
-            self.request_stop("Annulation opérateur" if action == "cancel" else "STOP opérateur",
-                              cancel=action == "cancel")
+            self.operator_stop(cancel=action == "cancel")
             return True, ""
-        if self.abort.is_set():
+        camera_only = action == "session" and phase == "STOP" and self.workflows is not None
+        if self.abort.is_set() and not camera_only:
             return False, "STOP verrouillé · redémarrer le service après inspection"
         commands = [entry[0] for entry in PHASE_ACTIONS.get(phase, [])]
         if self.workflows:
-            if action == "session" and phase in ("OFF", "NEAR"):
+            if action == "session" and phase in ("OFF", "NEAR", "STOP"):
                 commands.append(action)
             elif not self.workflows.active:
                 return False, "Démarrer une session"
@@ -518,26 +543,29 @@ class LiveController:
         if not self.busy.acquire(False):
             return False, "opération en cours"
         try:
-            if self.abort.is_set() or phase != self.phase or generation != self._generation:
+            if (self.abort.is_set() and not camera_only) or phase != self.phase or generation != self._generation:
                 raise ValueError("Étape périmée")
             if action == "session":
-                self.workflows.start()
-                try:
-                    self.cameras.start()
-                except Exception:
-                    self.workflows.finish("INTERRUPTED")
-                    raise
-                with self._state_lock:
-                    self._generation += 1
-                    if self.abort.is_set():
+                with self._session_lock:
+                    self.workflows.start()
+                    try:
+                        self.cameras.start()
+                    except Exception:
                         self.workflows.finish("INTERRUPTED")
-                        if hasattr(self.cameras, "stop"):
-                            self.cameras.stop()
-                        raise ValueError("STOP verrouillé")
-                    self.note = "Session ouverte · acquisition TOP et SIDE"
-                    self.preset = self.trajectory = self.residual = None
-                    self.target = self.target_index = None
-                    self._clear_observation()
+                        raise
+                    with self._state_lock:
+                        if generation != self._generation or (self.abort.is_set() and not camera_only):
+                            self.workflows.finish("INTERRUPTED")
+                            if hasattr(self.cameras, "stop"):
+                                self.cameras.stop()
+                            raise ValueError("STOP verrouillé")
+                        self._generation += 1
+                        self.note = ("Session caméras ouverte · armement verrouillé" if camera_only else
+                                     "Session ouverte · acquisition TOP et SIDE")
+                        if not camera_only:
+                            self.preset = self.trajectory = self.residual = None
+                            self.target = self.target_index = None
+                            self._clear_observation()
                 self.busy.release()
                 return True, ""
             if action in ("arm", "simulate"):

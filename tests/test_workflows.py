@@ -184,3 +184,26 @@ def test_session_jsonl_isolated_and_persistent(tmp_path, monkeypatch):
         assert any(row["direction"] == "incoming" and
                    row["payload"]["session_status"] == "INITIALIZED" for row in rows)
     assert {p.name for p in (tmp_path / "sessions").glob("*.jsonl")} == {"HAFSA-001.jsonl", "HAFSA-002.jsonl"}
+
+
+def test_restart_acquisition_after_operator_stop_and_firmware_fault(tmp_path):
+    controller = SyntheticController(logs_root=tmp_path, fast=True)
+    controller.workflows = Workflows(synthetic=True, urls={})
+    client = create_app(controller).test_client()
+    post = lambda action: client.post("/api/action/" + action, json={})
+    try:
+        assert post("session").status_code == 200
+        first = controller.workflows.session_id
+        assert post("stop").status_code == 200
+        assert controller.phase == "OFF" and not controller.workflows.active
+        assert not controller.link.raw_stopped
+        assert post("session").status_code == 200
+        assert controller.workflows.session_id != first
+        controller.request_stop("OA6 FAULT")
+        assert post("session").status_code == 200
+        assert controller.workflows.active and controller.abort.is_set()
+        assert client.post("/api/action/arm", json={"ok": True}).status_code == 409
+        assert post("stop").status_code == 200
+        assert not controller.workflows.active and controller.last_error == "OA6 FAULT"
+    finally:
+        controller.close()

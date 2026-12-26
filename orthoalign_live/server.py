@@ -184,7 +184,7 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
         aliases = {"undo": "return", "simulate_fracture": "simulate", "fracture": "simulate"}
         command = aliases.get(action, action)
         if command == "stop":
-            controller.request_stop("STOP opérateur")
+            controller.operator_stop()
             return jsonify(ok=True, action="stop")
         try:
             payload = _json_object()
