@@ -58,6 +58,26 @@ Le Digital Twin est servi sur `http://127.0.0.1:5173/` (port configurable) et
 le navigateur Windows l'affiche via Sunshine/Moonlight. Dans l'interface,
 ouvrir **Banc P09**, cocher la confirmation, puis utiliser **Armer**,
 **Fracture**, **Valider**, **STOP**.
+
+### Lancer les deux machines en une commande (depuis le PC)
+
+Le script `RUN_BANC_PC.sh` démarre le contrôleur OA6 et ROS 2 sur la Jetson par
+SSH, attend l'API, puis lance le Digital Twin sur ce PC :
+
+```bash
+cd ~/OA/backend
+export ORTHO_JETSON_SSH=myi@192.168.1.42   # ou dans ~/OA/twin/.../.env.local
+./RUN_BANC_PC.sh
+```
+
+Le chemin distant par défaut est `~/OA/backend`; le Twin est cherché dans
+`~/OA/twin/traumatologie-digital-twin-main`. En mode réel, le script demande de
+taper `OUI` après vérification du banc ; il n'arme ni ne commande aucun
+mouvement. `--synthetic` démarre le backend sans matériel, `--dry-run` affiche
+le plan sans connexion, `--keep-remote` laisse la Jetson active en sortie,
+`--no-open` n'ouvre pas le navigateur. Ctrl-C arrête le Twin, son tunnel et,
+si ce script l'a démarré, le contrôleur Jetson. Un backend déjà actif est
+réutilisé et n'est pas arrêté.
 Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
 
 ## Ce que fait le cycle

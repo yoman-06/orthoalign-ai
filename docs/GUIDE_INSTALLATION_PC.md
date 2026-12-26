@@ -103,7 +103,24 @@ Ne pas enregistrer `VITE_USE_ROSBRIDGE=0` dans un fichier persistant : c'est un
 choix de test. Pour la démonstration réelle avec ROS 2, `START_DGX.sh` lance
 avec la valeur par défaut 1 et rosbridge sur 9090.
 
-## 6. Passerelle facultative
+## 6. Lancer les deux machines en une commande
+
+Depuis le PC, une fois le Twin et le backend présents dans `~/OA` :
+
+```bash
+cd ~/OA/backend
+export ORTHO_JETSON_SSH=myi@192.168.1.42   # ou dans .env.local du Twin
+./RUN_BANC_PC.sh
+```
+
+Le script démarre la Jetson par SSH, attend l'API, puis lance `START_DGX.sh` en
+transport SSH avec ROS 2. En mode réel, il demande `OUI` ; aucun armement n'est
+automatique. `--synthetic` est le test PC/Jetson sans matériel. Ctrl-C arrête le
+Twin, le tunnel et le backend si ce script l'a démarré ; `--keep-remote` le
+laisse actif. Plusieurs saisies de mot de passe SSH peuvent être demandées si
+aucune clé n'est configurée.
+
+## 7. Passerelle facultative
 
 `server.py` du dépôt Twin reste une passerelle HTTP en lecture seule vers le
 contrôleur Jetson. Elle n'ouvre ni caméra ni série. Elle n'est pas requise pour
@@ -115,7 +132,7 @@ ORTHO_JETSON_API=http://192.168.1.42:5000 ORTHO_TWIN_PROXY_PORT=5000 python3 ser
 
 Ne pas lancer cette passerelle sur la Jetson si l'API y écoute déjà sur 5000.
 
-## 7. Tests optionnels
+## 8. Tests optionnels
 
 Avec le contrôleur en mode **synthétique** et Playwright/Chromium installés :
 

@@ -106,6 +106,14 @@ Environnement :
 - Les tests hôtes C++ (stubs) ne remplacent pas la compilation Arduino ni un
   essai de carte. La NVS n'a été ni lue en écriture ni effacée.
 
+## Script deux machines
+
+`RUN_BANC_PC.sh` : syntaxe Bash vérifiée, bloc de démarrage distant extrait et
+exécuté localement en mode synthétique — `REMOTE_LAUNCHED`, `REMOTE_READY`, puis
+seconde exécution `REMOTE_ALREADY synthetic=true`. L'API locale a répondu
+`OA6-P09`, phase `OFF`. Le transport SSH réel PC→Jetson, le tunnel du Twin et
+la confirmation interactive n'ont pas été exécutés depuis cette session.
+
 ## Tests non exécutés / limites
 
 - **Matériel** : caméras 2K MJPG, ESP32 CH340, OA6 réellement flashé, NVS,

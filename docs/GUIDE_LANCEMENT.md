@@ -77,6 +77,27 @@ session Windows sur `http://127.0.0.1:5173/`. Le serveur WSL ne rend pas WebGL ;
 la 3D est calculée par le navigateur du PC. Voir
 [GUIDE_INSTALLATION_PC.md](GUIDE_INSTALLATION_PC.md).
 
+## PC : une seule commande pour les deux machines
+
+Depuis le PC, avec SSH vers la Jetson et le Twin dans `~/OA/twin` :
+
+```bash
+cd ~/OA/backend
+export ORTHO_JETSON_SSH=myi@192.168.1.42   # ou .env.local du Twin
+./RUN_BANC_PC.sh
+```
+
+Le script SSH démarre `START_JETSON.sh --no-open` (contrôleur + pont ROS 2 +
+rosbridge), attend `REMOTE_READY`, puis lance le Twin sur le PC en mode
+`ORTHO_TRANSPORT=ssh` avec `VITE_USE_ROSBRIDGE=1`. Le navigateur Windows
+s'ouvre dans la session Sunshine/Moonlight. Il ne coche jamais la confirmation
+ni n'envoie `arm`, `fracture` ou `return`.
+
+Options : `--synthetic` (backend sans matériel), `--dry-run`, `--no-open`,
+`--keep-remote`, `--yes` (mode réel non interactif). Un backend déjà présent est
+réutilisé et laissé actif. Ctrl-C arrête le Twin et son tunnel ; si le script a
+démarré le backend, il le stoppe par `STOP_SYSTEM.sh` (sauf `--keep-remote`).
+
 ## Vérifications rapides
 
 ```bash
