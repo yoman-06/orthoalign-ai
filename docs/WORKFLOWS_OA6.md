@@ -65,6 +65,11 @@ Ne jamais exposer les ports des commandes, caméras, Twin ou de la télémétrie
 ngrok http http://127.0.0.1:8000
 ```
 
+Les cinq destinations et le callback public fournis sont dans
+`config/workflows.env`, suivi par Git et chargé automatiquement au démarrage.
+Le callback est `https://ivy-jackpot-sprang.ngrok-free.dev/api/webhook`. Le
+nom de domaine ngrok doit être actif et son tunnel vers le port 8000 doit tourner.
+
 Dans les workflows, envoyer les réponses par POST JSON vers
 `https://<domaine-ngrok>/api/webhook`. Les variantes par workflow
 `/api/webhook/wf1`, `/api/webhook/wf2`, `/api/webhook/wf2_twin`,

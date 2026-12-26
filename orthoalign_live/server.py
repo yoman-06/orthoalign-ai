@@ -63,6 +63,7 @@ def load_env_file(path: Path) -> None:
 def configure_environment() -> None:
     load_env_file(ROOT / ".env")
     load_env_file(ROOT / "config" / "banc.env")
+    load_env_file(ROOT / "config" / "workflows.env")
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
