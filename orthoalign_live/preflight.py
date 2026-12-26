@@ -128,7 +128,8 @@ def collect(*, probe_hardware: bool = True, check_ownership: bool = True) -> Dic
             blockers.append(f"port WebSocket {ws_port} déjà utilisé")
 
         from .calibration import S7Calibration
-        from .pose_bank import load_poses
+        from .pose_bank import DEFAULT_PRESETS, load_poses, load_presets
+        from .kinematics import validate_trajectory
 
         model = ROOT / "orthoalign_p09" / "weights" / "model.onnx"
         digest = ""
@@ -153,6 +154,12 @@ def collect(*, probe_hardware: bool = True, check_ownership: bool = True) -> Dic
             import hashlib
             import json
             poses, tests = load_poses()
+            presets = load_presets(DEFAULT_PRESETS, poses)
+            for preset in presets:
+                plan = validate_trajectory(preset.fracture, 100, preset.alignment)
+                if not plan["valid"]:
+                    blockers.append(f"F{preset.id} : {plan['errors']}")
+            checks["presets"] = {f"F{p.id}": list(p.alignment) for p in presets}
             plan_hash = hashlib.sha256((ROOT / "config" / "poses30.json").read_bytes()).hexdigest()
             document = json.loads((ROOT / "config" / "poses30.json").read_text(encoding="utf-8"))
             canonical = hashlib.sha256(json.dumps(
@@ -267,6 +274,7 @@ def _print_human(report: Dict[str, Any]) -> None:
     print(f"ROS 2   : {report['checks'].get('ros')}")
     print(f"S7      : {report['checks'].get('calibration_s7')}")
     print(f"Poses   : {report['checks'].get('poses')}")
+    print(f"Alignements préréglés : {report['checks'].get('presets')}")
     print(f"Propriétaire matériel : {report['checks'].get('hardware_owner')}")
     for warning in report["warnings"]:
         print("AVERTISSEMENT:", warning)

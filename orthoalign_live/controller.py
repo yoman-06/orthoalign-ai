@@ -1,8 +1,7 @@
 """Contrôleur unique de la campagne OA6-P09.
 
 Ce processus est le seul propriétaire de l'ESP32 et des deux caméras. Il porte
-le cycle opérateur Armer -> Fracture -> Valider ->
-STOP, avec les 30 poses vérifiées, la calibration S7 mémorisée et l'analyse
+le cycle opérateur de trois fractures préréglées, la calibration S7 mémorisée et l'analyse
 SEG + OpenCV. Les autres services (ROS 2, WebSocket, Digital Twin) ne font que
 lire son état ou lui adresser des demandes validées.
 """
@@ -24,9 +23,9 @@ import numpy as np
 from .analysis import AnalysisOutcome, analyze
 from .calibration import S7Calibration
 from .firmware import BenchLinkError, OA5Link, require
-from .kinematics import (KinematicsError, check_path, scaled_pose, validate_test_poses,
+from .kinematics import (check_path, near_home, scaled_pose, validate_test_poses,
                          validate_trajectory, valid_pose)
-from .pose_bank import PoseBank
+from .pose_bank import DEFAULT_PRESETS, PoseBank, Preset
 from .visual import VisualModel
 
 AXES = ("X", "Y", "Z", "Roulis", "Tangage", "Lacet")
@@ -94,10 +93,13 @@ class LiveController:
         self.cameras = cameras
         self.vision = vision
         self.calibration = calibration or S7Calibration.load()
-        self.poses = poses or PoseBank()
+        self.preset: Optional[Preset] = None
         self.visual = visual or VisualModel(self.calibration)
         self.synthetic = bool(synthetic)
         self.logs_root = Path(logs_root) if logs_root else Path(__file__).resolve().parent.parent / "logs"
+        state_file = "presets_oa6_synthetic.json" if synthetic else "presets_oa6.json"
+        self.poses = poses or PoseBank(presets_path=DEFAULT_PRESETS,
+                                       state_path=self.logs_root / state_file)
         if link is None:
             from .devices import detect_serial
             device = detect_serial().get("device") or None
@@ -282,7 +284,10 @@ class LiveController:
             "percent": self.percent,
             "target_index": self.target_index,
             "target_pose": None if self.target is None else [float(value) for value in self.target],
-            "target_pose_source": "consigne_absolue_issue_des_30_poses",
+            "target_pose_source": "preset" if self.poses.presets else "poses30",
+            "preset": ({"id": self.preset.id, "name": self.preset.name,
+                        "fracture": list(self.preset.fracture),
+                        "alignment": list(self.preset.alignment)} if self.preset else None),
             "trajectory_ready": bool(self.trajectory and self.trajectory.get("valid")),
             "base_measured": self.base is not None,
             "park_measured": self.park is not None,
@@ -478,6 +483,8 @@ class LiveController:
         if not self.busy.acquire(False):
             return False, "opération en cours"
         try:
+            if action in ("arm", "simulate"):
+                self.poses.reload_presets()
             if action == "arm":
                 if "pct" in payload:
                     raise ValueError("Client obsolète, recharger le Twin OA6")
@@ -534,7 +541,7 @@ class LiveController:
             elif action == "return":
                 phase = self._do_return()
             elif action == "resume":
-                phase = self._do_restored()
+                phase = self._restored()
             elif action == "measure":
                 phase = self._do_measure(previous_phase)
             else:
@@ -976,11 +983,7 @@ class LiveController:
     def closeable(self) -> bool:
         if self.q is None:
             return False
-        q = np.asarray(self.q, dtype=float)
-        if q[0] < 0:
-            return False
-        limits = np.array([0.4, 0.35, 0.3, 0.45, 0.15, 0.15])
-        return bool(np.all(np.abs(q) <= limits))
+        return near_home(self.q)
 
     def _show_home(self) -> None:
         with self._state_lock:
@@ -1057,16 +1060,25 @@ class LiveController:
                 "S7 doit être en retrait à 180 deg")
         require(self.closeable(), "position de plateforme incompatible avec un déplacement")
         self.check()
+        if self.q is not None and np.any(self.q):
+            ok, reason = check_path(self.q, ZERO)
+            require(ok, f"retour HOME refusé : {reason}")
+            self._move(ZERO)
         selection = self.poses.next_pose()
         target = scaled_pose(selection["pose"], self.percent)
         if not valid_pose(target):
             raise BenchLinkError("pose sélectionnée hors enveloppe OA6")
-        trajectory = validate_trajectory(selection["pose"], self.percent)
+        trajectory = validate_trajectory(selection["pose"], self.percent, selection["alignment"])
         if not trajectory.get("valid"):
             raise BenchLinkError(f"trajectoire refusée : {trajectory.get('errors')}")
-        self.target = np.asarray(target, dtype=float)
-        self.target_index = int(selection["index"])
-        self.trajectory = trajectory
+        with self._state_lock:
+            self.preset = selection["preset"]
+            self.target = np.asarray(target, dtype=float)
+            self.target_index = int(selection["index"])
+            self.trajectory = trajectory
+        if self.preset:
+            self._log_event(f"F{self.preset.id} · {self.preset.name} · fracture {self.preset.fracture}"
+                            f" · alignement {self.preset.alignment}")
         self._set_note("Commande de la fracture · translation axiale puis pose")
         self._clear_observation()
         self.residual = None
@@ -1102,16 +1114,16 @@ class LiveController:
             raise BenchLinkError("la consigne plateau ne correspond pas à la pose de fracture")
         if self.trajectory is None or not self.trajectory.get("valid"):
             raise BenchLinkError("trajectoire de retour non validée")
-        self._set_note("Trajet inverse · T02 puis retour axial vers HOME")
-        self._move_axial(self.target)
-        self._move(ZERO)
+        self._set_note("Trajet inverse · retour via HOME puis alignement préréglé")
+        for waypoint in self.trajectory["return"][1:]:
+            self._move(waypoint)
         self._last_pose_at = time.monotonic()
         return self._restored()
 
     def _restored(self) -> str:
         if self._observe("Retrait") is None:
             return "REST"
-        self._set_note("Plateau revenu à la référence · approche S7 vers 120 deg")
+        self._set_note("Consigne finale atteinte · approche S7 vers 120 deg")
         self._clear_observation()
         self._slide(120.0)
         return self._final()

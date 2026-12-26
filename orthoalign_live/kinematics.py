@@ -336,8 +336,15 @@ def validate_test_poses(percent: float, tests: Iterable[Sequence[float]]) -> Tup
     return True, ""
 
 
-def validate_trajectory(pose: Sequence[float], percent: float) -> Dict[str, object]:
-    """Valide HOME -> X -> pose puis pose -> X -> HOME (pas de -q)."""
+def near_home(q: Sequence[float]) -> bool:
+    """Même garde que nearQ et ERR GAP du firmware avant approche S7."""
+    limits = (0.4, 0.35, 0.3, 0.45, 0.15, 0.15)
+    return len(q) == 6 and q[0] >= 0 and all(abs(v) <= m for v, m in zip(q, limits))
+
+
+def validate_trajectory(pose: Sequence[float], percent: float,
+                        alignment: Sequence[float] = (0.0,) * 6) -> Dict[str, object]:
+    """Valide le trajet inverse et la correction optionnelle depuis et vers HOME."""
     target = scaled_pose(pose, percent)
     axial = (target[0], 0.0, 0.0, 0.0, 0.0, 0.0)
     home = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -350,12 +357,21 @@ def validate_trajectory(pose: Sequence[float], percent: float) -> Dict[str, obje
     ]
     errors: List[Dict[str, object]] = []
     paths = {}
-    for name, a, b in (
+    edges = [
         ("home_axial", home, axial),
         ("axial_pose", axial, target),
         ("pose_axial", target, axial),
         ("axial_home", axial, home),
-    ):
+    ]
+    returned = [list(target), list(axial), list(home)]
+    if not near_home(alignment):
+        errors.append({"edge": "alignment", "reason": "hors garde HOME/S7"})
+    elif tuple(alignment) != home:
+        stages.append(("ALIGNMENT", tuple(alignment)))
+        returned.append(list(alignment))
+        edges.extend([("home_alignment", home, alignment),
+                      ("alignment_home", alignment, home)])
+    for name, a, b in edges:
         ok, reason = check_path(a, b)
         paths[name] = {"ok": ok, "reason": reason}
         if not ok:
@@ -371,9 +387,9 @@ def validate_trajectory(pose: Sequence[float], percent: float) -> Dict[str, obje
         "percent": float(percent),
         "target": list(target),
         "forward": [list(home), list(axial), list(target)],
-        "return": [list(target), list(axial), list(home)],
+        "return": returned,
         "stages": [{"label": label, "q": list(q)} for label, q in stages],
         "paths": paths,
         "ik_preview": preview,
-        "convention": "retour = ordre inverse des poses absolues, pas -q",
+        "convention": "poses absolues en ordre inverse puis alignement préréglé",
     }

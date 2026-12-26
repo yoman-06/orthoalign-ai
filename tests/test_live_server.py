@@ -127,3 +127,13 @@ def test_stop_endpoint_is_available_while_busy(tmp_path):
         assert generation >= 0
     finally:
         controller.close()
+
+
+def test_runtime_wiring_without_hardware(tmp_path, monkeypatch):
+    from orthoalign_live.server import build_runtime
+    from orthoalign_live.synthetic import SyntheticCameras, SyntheticVision
+    monkeypatch.setattr("orthoalign_live.devices.detect_serial", lambda: {"device": None})
+    monkeypatch.setattr("orthoalign_live.controller.LiveController._start_model_preload", lambda self: None)
+    controller = build_runtime(logs_root=tmp_path, camera_pair=SyntheticCameras(), vision=SyntheticVision())
+    assert controller.poses.status()["total"] == 3
+    assert controller.phase == "OFF" and not controller.link.connected

@@ -73,3 +73,18 @@ def test_bad_plan_is_rejected(tmp_path):
         pass
     else:
         raise AssertionError("plan invalide accepté")
+
+
+def test_preset_limits_and_invalid_values(tmp_path):
+    import json
+    import pytest
+    from orthoalign_live.pose_bank import DEFAULT_PRESETS, load_presets
+    poses, _ = load_poses()
+    path = tmp_path / "config.json"
+    for bad in ([-0.01, 0, 0, 0, 0, 0], [0, .36, 0, 0, 0, 0],
+                [0] * 5, [True] * 6, [float("nan")] * 6, [.00001] * 6):
+        doc = json.loads(DEFAULT_PRESETS.read_text())
+        doc["fractures"][1]["alignment"] = bad
+        path.write_text(json.dumps(doc))
+        with pytest.raises(PoseBankError):
+            load_presets(path, poses)

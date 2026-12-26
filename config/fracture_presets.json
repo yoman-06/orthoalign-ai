@@ -1,0 +1,22 @@
+{
+  "fractures": [
+    {
+      "id": 1,
+      "name": "Fracture latérale",
+      "fracture": [0.95, 9.5, 0, 0, 0, 0],
+      "alignment": [0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": 2,
+      "name": "Fracture verticale",
+      "fracture": [3.135, 0, 5.32, 0, 0, 0],
+      "alignment": [0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": 3,
+      "name": "Fracture angulaire",
+      "fracture": [0.95, 0, 0, 0, 0, 3.135],
+      "alignment": [0, 0, 0, 0, 0, 0]
+    }
+  ]
+}

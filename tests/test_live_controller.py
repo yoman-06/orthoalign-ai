@@ -321,3 +321,51 @@ def test_synthetic_combo_requires_home_and_rail():
     assert result.tolist() == [0.0] * 6
     assert len(poses) == 241
     assert poses[-1] == [0.0] * 6
+
+
+def test_three_presets_freeze_reload_and_resume(tmp_path):
+    import json
+    from orthoalign_live.pose_bank import DEFAULT_PRESETS
+
+    controller = SyntheticController(logs_root=tmp_path, fast=True)
+    config = tmp_path / "presets.json"
+    controller.poses.presets_path = config
+    doc = json.loads(DEFAULT_PRESETS.read_text())
+    config.write_text(json.dumps(doc))
+    controller.start()
+    beat = Heartbeat(controller).start()
+    try:
+        send(controller, "arm")
+        assert wait_phase(controller, {"READY"})["campaign"]["total"] == 3
+        config.write_text("{}")
+        assert not controller.launch("simulate", {"ok": True})[0]
+        assert controller.phase == "READY" and controller.poses.remaining() == 3
+        ids = []
+        for cycle in range(3):
+            for row in doc["fractures"]:
+                row["alignment"] = [0.1, row["id"] / 10, 0, cycle / 10, 0, 0]
+            config.write_text(json.dumps(doc))
+            send(controller, "simulate")
+            status = wait_phase(controller, {"OUT"})
+            preset = status["campaign"]["preset"]
+            ids.append(preset["id"])
+            assert preset == doc["fractures"][preset["id"] - 1]
+            assert status["target"] == preset["fracture"]
+            assert status["trajectory"]["return"][-1] == preset["alignment"]
+            config.write_text("{}")
+            observe = controller._observe
+            if cycle == 0:
+                controller._observe = lambda kind: None
+            send(controller, "return")
+            if cycle == 0:
+                assert wait_phase(controller, {"REST"})["rail"] == 180
+                controller._observe = observe
+                send(controller, "resume")
+            final = wait_phase(controller, {"NEAR"})
+            assert final["q"] == pytest.approx(preset["alignment"])
+            assert final["rail"] == 120
+            assert controller.poses.history()[-1]["return"][-1] == preset["alignment"]
+        assert sorted(ids) == [1, 2, 3]
+    finally:
+        beat.stop()
+        controller.close()

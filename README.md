@@ -8,7 +8,7 @@ le PC de visualisation (Sunshine/Moonlight), sans DGX.
 ## Architecture intégrée
 
 - **Jetson** : `orthoalign_live` possède **seul** les deux caméras et l'ESP32
-  CH340 (OA6-P09, S7 sur CH6). Il gère les 30 poses, la calibration S7, l'IK, les
+  CH340 (OA6-P09, S7 sur CH6). Il gère les 3 préréglages issus des 30 poses, la calibration S7, l'IK, les
   sécurités, l'inférence SEG GPU/CPU, les mesures OpenCV et la télémétrie.
 - **Digital Twin** : l'application React originale (salle, GLB, maquette,
   workflows, panneaux) reste l'interface principale. Elle reçoit les consignes
@@ -33,7 +33,9 @@ flowchart LR
 
 ## Démarrage rapide
 
-Sur la Jetson (seul propriétaire du matériel) :
+Sur la Jetson, utiliser la version avec les trois préréglages. Le commit
+`163d109` seul ne contient pas ces modifications. Vérifier la présence de
+`config/fracture_presets.json` avant tout démarrage.
 
 ```bash
 cd orthoalign-ai
@@ -49,7 +51,7 @@ Sur le PC de visualisation (sans DGX), dans le dépôt
 `traumatologie-digitaltwin` :
 
 ```bash
-git checkout integration/orthoalign-gpu-live
+git checkout feature/oa6-three-presets
 # .env.local : ORTHO_JETSON_HOST=... (direct) ou ORTHO_JETSON_SSH=utilisateur@jetson (tunnel)
 ./START_DGX.sh
 ```
@@ -57,7 +59,7 @@ git checkout integration/orthoalign-gpu-live
 Le Digital Twin est servi sur `http://127.0.0.1:5173/` (port configurable) et
 le navigateur Windows l'affiche via Sunshine/Moonlight. Dans l'interface,
 ouvrir **Banc P09**, cocher la confirmation, puis utiliser **Armer**,
-**Fracture**, **Valider**, **STOP**.
+**Générer une fracture**, **Réaligner les os**, **STOP**.
 
 ### Lancer les deux machines en une commande (depuis le PC)
 
@@ -66,12 +68,13 @@ SSH, attend l'API, puis lance le Digital Twin sur ce PC :
 
 ```bash
 cd ~/OA/backend
-export ORTHO_JETSON_SSH=myi@192.168.1.42   # ou dans ~/OA/twin/.../.env.local
+export ORTHO_JETSON_SSH=myi@192.168.1.42   # ou dans le .env.local du Twin
 ./RUN_BANC_PC.sh
 ```
 
-Le chemin distant par défaut est `~/OA/backend`; le Twin est cherché dans
-`~/OA/twin/traumatologie-digital-twin-main`. En mode réel, le script demande de
+Le chemin distant par défaut est `~/OA/backend`. Le Twin utilisé par défaut est
+celui du Bureau Windows de sa3d. Définir `ORTHO_TWIN_DIR` pour un autre chemin.
+En mode réel, le script demande de
 taper `OUI` après vérification du banc ; il n'arme ni ne commande aucun
 mouvement. `--synthetic` démarre le backend sans matériel, `--dry-run` affiche
 le plan sans connexion, `--keep-remote` laisse la Jetson active en sortie,
@@ -88,16 +91,40 @@ Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
    continu de 240 pas de 20 ms qui termine à HOME. S7 est ensuite approché à
    120° pour la référence visuelle, puis reculé à 180° avec contrôle du
    dégagement. Aucun sélecteur d'amplitude : le plan fourni est déjà dimensionné.
-2. **Fracture** : choisit automatiquement une des 30 poses de
-   `config/poses30.json` sans répétition avant épuisement, vérifie le retrait
-   S7, envoie l'axe X puis la pose, analyse les deux vues et prépare le retour.
-3. **Valider** : rejoue les poses absolues en ordre inverse (jamais `-q`),
-   vérifie l'IK, ramène HOME, rapproche S7 de 120° et affiche les résidus
-   observés sans les rendre bloquants. Le cycle suivant part de cet état sans
-   réarmer.
+2. **Générer une fracture** tire F1, F2 ou F3 sans répétition avant
+   épuisement. Chaque tirage fige la fracture et son alignement pour le cycle.
+3. **Réaligner les os** rejoue le trajet inverse via HOME, applique la consigne
+   finale si elle diffère de HOME, vérifie le retrait avant rapprochement S7
+   et affiche les résidus observés. Au cycle suivant, le plateau revient à
+   HOME après retrait vérifié, avant la nouvelle fracture.
 4. **STOP** : disponible en permanence, verrouille le contrôleur. Il fige les
    consignes ; il ne garantit pas la disparition du couple. Couper l'alimentation
    et utiliser l'arrêt d'urgence avant inspection.
+
+## Ajuster les trois alignements
+
+Sur la Jetson, modifier uniquement le champ `alignment` de la fracture concernée
+dans [config/fracture_presets.json](config/fracture_presets.json). Le panneau
+Banc P09 indique l’identifiant F1 (latérale), F2 (verticale) ou F3 (angulaire)
+et les deux consignes. Les caméras fournissent les contrôles et le bilan.
+Les consignes sont prédéfinies, sans calcul automatique de correction par IA.
+
+- Ordre des six valeurs absolues par rapport à HOME : X, Y, Z en millimètres,
+  puis roulis, tangage, lacet en degrés. Quatre décimales maximum. Les six
+  zéros initiaux correspondent à HOME et restent à vérifier sur la maquette.
+- Limites logicielles avant approche S7 : X de 0 à 0,4 mm, Y ±0,35 mm,
+  Z ±0,30 mm, roulis ±0,45°, tangage et lacet ±0,15°. Les contrôles IK,
+  PWM, caméra et firmware restent obligatoires. Ces limites ne garantissent
+  pas le dégagement physique. Ne pas modifier la calibration pour les élargir.
+- Conserver les identifiants 1, 2, 3 dans l’ordre et trois fractures distinctes
+  issues de la banque existante. Le fichier est relu avant armement et à
+  chaque demande de fracture. Une modification pendant un cycle ne change
+  jamais la solution du cycle en cours. Si le fichier est invalide, corriger
+  le fichier avant la prochaine demande.
+- Contrôle logiciel sans accès au matériel depuis le backend :
+  `python3 -m orthoalign_live.preflight --no-hardware-probe`.
+  La simulation vérifie le routage des commandes. Les résidus simulés ne
+  permettent pas de calibrer les os de la maquette.
 
 ## Règles de sécurité et de propriété unique
 

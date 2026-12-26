@@ -1,16 +1,12 @@
-"""Les 30 poses vérifiées du banc P09 et leur ordre de passage persistant.
+"""Banque de référence OA6 et tirage des trois fractures préréglées.
 
-Les poses proviennent de ``app/plan.json`` de l'archive OrthoAlign_GPU
-(reprise dans ``config/poses30.json``). Chaque pose est une consigne absolue
-[mm, mm, mm, deg, deg, deg]. Le tirage ne porte jamais sur la course S7 :
-seules les 30 poses du plan sont utilisées, sans répétition avant épuisement.
-
-L'ordre et l'historique sont conservés dans un fichier local ignoré par Git,
-afin qu'un redémarrage ne réinitialise pas le cycle de 30 poses. Ce n'est pas
-une mesure du banc.
+Les consignes sont absolues [mm, mm, mm, deg, deg, deg]. Le tirage sans
+répétition concerne les identifiants de la campagne active. Le fichier
+d’état conserve la séquence et les consignes, sans mesure physique.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import os
 import random
@@ -19,7 +15,10 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from .kinematics import near_home, valid_pose
+
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PRESETS = ROOT / "config" / "fracture_presets.json"
 DEFAULT_PLAN = ROOT / "config" / "poses30.json"
 DEFAULT_STATE = ROOT / "logs" / "campaign_oa6_v2.json"
 EXPECTED_POSES = 30
@@ -57,18 +56,68 @@ def load_poses(path: Optional[Path | str] = None) -> Tuple[List[Tuple[float, ...
     return poses, tests
 
 
+@dataclass(frozen=True)
+class Preset:
+    id: int
+    name: str
+    fracture: Tuple[float, ...]
+    alignment: Tuple[float, ...]
+
+
+def load_presets(path: Path, allowed: Sequence[Tuple[float, ...]]) -> List[Preset]:
+    """Trois identifiants fixes, consignes absolues à la précision OA6."""
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))["fractures"]
+        if not isinstance(rows, list) or len(rows) != 3:
+            raise ValueError("trois fractures attendues")
+        presets = []
+        for index, row in enumerate(rows, 1):
+            if type(row["id"]) is not int or row["id"] != index:
+                raise ValueError("identifiants attendus dans l’ordre 1, 2, 3")
+            if not isinstance(row["name"], str) or not row["name"].strip():
+                raise ValueError(f"F{index} : nom absent")
+            for key in ("fracture", "alignment"):
+                values = row[key]
+                if not isinstance(values, list) or any(type(v) not in (int, float) for v in values):
+                    raise ValueError(f"F{index} : {key} doit contenir six nombres")
+            fracture = _pose_tuple(row["fracture"])
+            alignment = _pose_tuple(row["alignment"])
+            if fracture not in allowed:
+                raise ValueError(f"F{index} : fracture absente de poses30.json")
+            if any(round(v, 4) != v for v in alignment):
+                raise ValueError(f"F{index} : quatre décimales maximum")
+            if not near_home(alignment) or not valid_pose(alignment):
+                raise ValueError(f"F{index} : alignement hors limites HOME/S7 ou IK")
+            presets.append(Preset(index, row["name"].strip(), fracture, alignment))
+        if len({p.fracture for p in presets}) != 3:
+            raise ValueError("fractures dupliquées")
+        return presets
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise PoseBankError(f"{path.name} : {exc}") from exc
+
+
 class PoseBank:
-    """Sélectionne chaque pose une fois par campagne de 30, sans répétition."""
+    """Sélectionne chaque pose ou préréglage une fois par campagne, sans répétition."""
 
     def __init__(self, plan_path: Optional[Path | str] = None,
                  state_path: Optional[Path | str] = None,
-                 *, rng: Optional[random.Random] = None) -> None:
+                 *, rng: Optional[random.Random] = None,
+                 presets_path: Optional[Path] = None) -> None:
         self.poses, self.tests = load_poses(plan_path)
+        self.presets_path = presets_path
+        self.presets = load_presets(presets_path, self.poses) if presets_path else []
+        self.count = len(self.presets) or len(self.poses)
         self.state_path = Path(state_path) if state_path else DEFAULT_STATE
         self._lock = threading.RLock()
         self._rng = rng or random.SystemRandom()
         self._document = self._read_state()
         self._ensure_order()
+
+    def reload_presets(self) -> None:
+        if self.presets_path:
+            updated = load_presets(self.presets_path, self.poses)
+            with self._lock:
+                self.presets = updated
 
     def _empty(self) -> Dict[str, Any]:
         return {
@@ -90,7 +139,7 @@ class PoseBank:
             return self._empty()
         order = data.get("order")
         if not isinstance(order, list) or any(
-                not isinstance(item, int) or not 0 <= item < EXPECTED_POSES for item in order):
+                not isinstance(item, int) or not 0 <= item < self.count for item in order):
             return self._empty()
         if len(set(order)) != len(order):
             return self._empty()
@@ -107,7 +156,7 @@ class PoseBank:
         self._save()
 
     def _fresh_order(self, avoid_last: Optional[int]) -> List[int]:
-        order = list(range(EXPECTED_POSES))
+        order = list(range(self.count))
         self._rng.shuffle(order)
         if avoid_last is not None and order[-1] == int(avoid_last) and len(order) > 1:
             order[0], order[-1] = order[-1], order[0]
@@ -129,31 +178,35 @@ class PoseBank:
             return len(self._document["order"])
 
     def next_pose(self) -> Dict[str, Any]:
-        """Retire et retourne la prochaine pose (index 0..29 et consigne absolue)."""
+        """Retire et retourne la prochaine pose (index à partir de 0 et consigne absolue)."""
         with self._lock:
             self._ensure_order()
             if not self._document["order"]:
                 self._document["order"] = self._fresh_order(self._document.get("last_target"))
             index = int(self._document["order"].pop())
-            pose = self.poses[index]
+            preset = self.presets[index] if self.presets else None
+            pose = preset.fracture if preset else self.poses[index]
+            alignment = list(preset.alignment) if preset else [0.0] * 6
             self._document["last_target"] = index
             self._document["initialized"] = True
             # Le cycle est compté uniquement quand la séquence sera terminée ;
             # l'index est journalisé dès la sélection pour ne jamais le rejouer
-            # avant épuisement des 30 poses par cette campagne.
+            # avant épuisement de cette campagne.
             self._save()
             return {
                 "index": index,
+                "preset": preset,
+                "alignment": alignment,
                 "pose": list(pose),
                 "forward": [list((0.0,) * 6), [pose[0], 0.0, 0.0, 0.0, 0.0, 0.0], list(pose)],
-                "return": [list(pose), [pose[0], 0.0, 0.0, 0.0, 0.0, 0.0], list((0.0,) * 6)],
+                "return": [list(pose), [pose[0], 0.0, 0.0, 0.0, 0.0, 0.0], list((0.0,) * 6)] + ([alignment] if any(alignment) else []),
                 "remaining": len(self._document["order"]),
             }
 
     def record_completed(self, *, index: int, pose: Sequence[float],
                          forward: Sequence[Sequence[float]], returned: Sequence[Sequence[float]],
                          cycles: int) -> None:
-        """Conserve la trajectoire effectivement jouée et revenue à HOME."""
+        """Conserve la trajectoire de commande avec sa cible finale."""
         with self._lock:
             completed = self._document.setdefault("completed", [])
             completed.append({
@@ -177,12 +230,12 @@ class PoseBank:
     def status(self) -> Dict[str, Any]:
         with self._lock:
             return {
-                "total": EXPECTED_POSES,
+                "total": self.count,
                 "remaining_epoch": len(self._document["order"]),
                 "last_target": self._document.get("last_target"),
                 "cycles": int(self._document.get("cycles", 0)),
                 "history_count": len(self._document.get("completed", [])),
-                "order": "sans répétition avant épuisement des 30 poses",
+                "order": f"sans répétition avant épuisement des {self.count} poses",
             }
 
     def history(self) -> List[Dict[str, Any]]:

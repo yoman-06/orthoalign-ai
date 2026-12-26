@@ -21,7 +21,6 @@ from .controller import ZERO, _json_safe, iso_now, stamp_ns
 from .controller import LiveController
 from .firmware import BenchLinkError
 from .kinematics import (encode_error, interpolate, preview_pwm, valid_pose)
-from .pose_bank import PoseBank
 from .calibration import S7Calibration
 from .visual import VisualModel
 
@@ -315,16 +314,13 @@ class SyntheticController(LiveController):
         cameras = SyntheticCameras()
         vision = SyntheticVision()
         calibration = S7Calibration.load()
-        state_path = (Path(logs_root) if logs_root else Path(__file__).resolve().parent.parent / "logs")
-        state_path.mkdir(parents=True, exist_ok=True)
-        poses = PoseBank(state_path=state_path / "campaign_oa6_v2_synthetic.json")
         visual = VisualModel(calibration)
         link = SyntheticLink(step_delay=0.0 if fast else 0.008,
                              rail_delay=0.0 if fast else 0.01,
                              combo_delay=0.0 if fast else 0.02,
                              steps=4 if fast else 20,
                              rail_ticks_fn=calibration.rail_ticks)
-        super().__init__(cameras=cameras, vision=vision, poses=poses, calibration=calibration,
+        super().__init__(cameras=cameras, vision=vision, calibration=calibration,
                          visual=visual, link=link, logs_root=logs_root, synthetic=True,
                          preload_models=False)
         link.check = self._require_live_conditions

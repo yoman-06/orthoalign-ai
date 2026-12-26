@@ -31,12 +31,11 @@ from flask import Flask, Response, jsonify, request, stream_with_context
 from flask_cors import CORS
 
 from .accelerate import MODEL_PATH, SegmentationRuntime
-from .calibration import CalibrationError
+from .calibration import S7Calibration
 from .cameras import CameraPair
 from .controller import LiveController, SAFETY_NOTE, iso_now
 from .devices import detect_serial
 from .hardware_lock import HardwareBusy, HardwareLease
-from .pose_bank import PoseBank, PoseBankError
 from .telemetry_ws import TelemetryWebSocket
 from .visual import VisualModel
 
@@ -255,14 +254,13 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
 def build_runtime(*, logs_root: Optional[Path] = None, camera_pair: Optional[Any] = None,
                   vision: Optional[Any] = None, synthetic: bool = False) -> LiveController:
     """Construit le contrôleur réel (ou un contrôleur injecté en test)."""
-    poses = PoseBank()
     calibration = S7Calibration.load()
     visual = VisualModel(calibration)
     cameras = camera_pair if camera_pair is not None else CameraPair(auto_start=False)
     runtime = vision if vision is not None else SegmentationRuntime()
     controller = LiveController(
-        cameras=cameras, vision=runtime, poses=poses, calibration=calibration, visual=visual,
-        link=link, logs_root=logs_root, synthetic=synthetic,
+        cameras=cameras, vision=runtime, calibration=calibration, visual=visual,
+        logs_root=logs_root, synthetic=synthetic,
     )
     return controller
 

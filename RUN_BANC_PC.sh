@@ -45,20 +45,9 @@ for arg in "$@"; do
 done
 
 find_twin() {
-  local candidate
-  for candidate in \
-    "${ORTHO_TWIN_DIR:-}" \
-    "${HOME}/OA/twin/traumatologie-digital-twin-main" \
-    "${BACKEND_ROOT}/../twin/traumatologie-digital-twin-main" \
-    "${BACKEND_ROOT}/digitaltwin/traumatologie-digital-twin-main" \
-    "${HOME}/traumatologie-digitaltwin/traumatologie-digital-twin-main" \
-    "${BACKEND_ROOT}/../traumatologie-digitaltwin/traumatologie-digital-twin-main"; do
-    if [[ -n "$candidate" && -f "$candidate/START_DGX.sh" ]]; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  return 1
+  local candidate="${ORTHO_TWIN_DIR:-/mnt/c/Users/sa3d/Desktop/traumatologie-digital-twin-main/traumatologie-digital-twin-main}"
+  [[ -f "$candidate/START_DGX.sh" ]] || return 1
+  printf '%s\n' "$candidate"
 }
 
 TWIN_DIR="$(find_twin || true)"
@@ -258,4 +247,4 @@ if [[ "$NO_OPEN" == "1" ]]; then TWIN_ARGS+=("--no-open"); fi
 
 echo "== PC : démarrage du Digital Twin original =="
 cd "$TWIN_DIR" || exit 1
-./START_DGX.sh "${TWIN_ARGS[@]}"
+bash START_DGX.sh "${TWIN_ARGS[@]}"
