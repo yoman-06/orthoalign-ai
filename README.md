@@ -31,6 +31,13 @@ flowchart LR
   TWIN --> BROWSER[Navigateur WebGL 2<br/>PC / Sunshine-Moonlight]
 ```
 
+## Sessions et automatisation
+
+Voir [le guide des workflows OA6](docs/WORKFLOWS_OA6.md) pour déployer la
+modification locale, configurer les cinq destinations et relier ngrok au seul
+port des callbacks. Le Twin affiche les réponses de session et d’acquisition
+reçues. Le changement de vue conserve la session et la télémétrie.
+
 ## Démarrage rapide
 
 Sur la Jetson, utiliser la version avec les trois préréglages. Le commit
@@ -58,8 +65,9 @@ git checkout feature/oa6-three-presets
 
 Le Digital Twin est servi sur `http://127.0.0.1:5173/` (port configurable) et
 le navigateur Windows l'affiche via Sunshine/Moonlight. Dans l'interface,
-ouvrir **Banc P09**, cocher la confirmation, puis utiliser **Armer**,
-**Générer une fracture**, **Réaligner les os**, **STOP**.
+choisir **Démarrer la session** et vérifier les deux caméras. Dans **Banc P09**,
+après les vérifications du banc, confirmer et utiliser **Armer** puis
+**Simuler une fracture**. Les deux vues permettent de piloter le banc physique.
 
 ### Lancer les deux machines en une commande (depuis le PC)
 
@@ -91,9 +99,10 @@ Le détail est dans [GUIDE_DEMONSTRATION.md](docs/GUIDE_DEMONSTRATION.md).
    continu de 240 pas de 20 ms qui termine à HOME. S7 est ensuite approché à
    120° pour la référence visuelle, puis reculé à 180° avec contrôle du
    dégagement. Aucun sélecteur d'amplitude : le plan fourni est déjà dimensionné.
-2. **Générer une fracture** tire F1, F2 ou F3 sans répétition avant
+2. **Simuler une fracture** tire F1, F2 ou F3 sans répétition avant
    épuisement. Chaque tirage fige la fracture et son alignement pour le cycle.
-3. **Réaligner les os** rejoue le trajet inverse via HOME, applique la consigne
+3. **Rejeter** refait les mesures et vérifie un nouveau plan sans mouvement.
+   **Annuler** clôt la session et verrouille STOP. **Valider** rejoue le trajet inverse via HOME, applique la consigne
    finale si elle diffère de HOME, vérifie le retrait avant rapprochement S7
    et affiche les résidus observés. Au cycle suivant, le plateau revient à
    HOME après retrait vérifié, avant la nouvelle fracture.

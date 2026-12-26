@@ -90,6 +90,7 @@ class LiveController:
                  logs_root: Optional[Path | str] = None,
                  preload_models: bool = True,
                  synthetic: bool = False) -> None:
+        self.workflows = None
         self.cameras = cameras
         self.vision = vision
         self.calibration = calibration or S7Calibration.load()
@@ -190,7 +191,7 @@ class LiveController:
 
     def start(self) -> None:
         self._started = time.monotonic()
-        if self.cameras is not None and hasattr(self.cameras, "start"):
+        if self.workflows is None and self.cameras is not None and hasattr(self.cameras, "start"):
             self.cameras.start()
         if self._guard is None:
             self._guard = threading.Thread(target=self._guard_loop, name="ortho-live-guard", daemon=True)
@@ -202,6 +203,9 @@ class LiveController:
         if self.armed or self.busy.locked():
             self.request_stop("Fermeture du service")
         self._exit.set()
+        if self.workflows:
+            self.workflows.finish("CANCELLED")
+            self.workflows.close()
         try:
             if self.link is not None:
                 self.link.close()
@@ -242,6 +246,12 @@ class LiveController:
 
     def _guard_loop(self) -> None:
         while not self._exit.wait(0.45):
+            if self.workflows and self.workflows.active:
+                # Workflow reporting must never interrupt the hardware guard.
+                try:
+                    self.workflows.observe(self._camera_status())
+                except Exception as exc:
+                    self._log_event(f"WF1 · état caméra indisponible : {exc}")
             if not self.armed or self.abort.is_set() or self.phase == "STOP":
                 continue
             if not self.busy.acquire(False):
@@ -255,7 +265,7 @@ class LiveController:
                 self.busy.release()
 
     # ------------------------------------------------------------------ arrêt
-    def request_stop(self, reason: str = "STOP") -> None:
+    def request_stop(self, reason: str = "STOP", *, cancel: bool = False) -> None:
         with self._state_lock:
             already = self.abort.is_set()
             self.abort.set()
@@ -269,6 +279,18 @@ class LiveController:
             self._log_event(f"STOP · envoi série={'ok' if sent else 'impossible'} · {reason}")
         else:
             self._log_event(f"STOP · {reason}")
+
+        if self.workflows and not already:
+            if cancel:
+                self.workflows.decide("CANCEL")
+            try:
+                self.workflows.observe(self._camera_status())
+            except Exception as exc:
+                self._log_event(f"WF1 · état caméra indisponible : {exc}")
+            finally:
+                self.workflows.finish("CANCELLED" if cancel else "INTERRUPTED")
+                if hasattr(self.cameras, "stop"):
+                    self.cameras.stop()
 
     # ------------------------------------------------------------------ états / actions
     def _actions(self, phase: str) -> List[Dict[str, Any]]:
@@ -354,6 +376,7 @@ class LiveController:
             link_armed = bool(getattr(self.link, "armed", False))
         return {
             "server": "orthoalign_live",
+            "workflows": self.workflows.status() if self.workflows else None,
             "protocol": "OA6-P09",
             "synthetic": self.synthetic,
             "session_id": self.session_id,
@@ -464,12 +487,24 @@ class LiveController:
             generation = self._generation
             armed = self.armed
             models_ready = bool(self._models_status().get("ready"))
-        if action == "stop":
-            self.request_stop("STOP opérateur")
+        if action in ("stop", "cancel"):
+            self.request_stop("Annulation opérateur" if action == "cancel" else "STOP opérateur",
+                              cancel=action == "cancel")
             return True, ""
         if self.abort.is_set():
             return False, "STOP verrouillé · redémarrer le service après inspection"
         commands = [entry[0] for entry in PHASE_ACTIONS.get(phase, [])]
+        if self.workflows:
+            if action == "session" and phase in ("OFF", "NEAR"):
+                commands.append(action)
+            elif not self.workflows.active:
+                return False, "Démarrer une session"
+            if action == "reject" and phase == "OUT":
+                commands.append(action)
+            if action in ("return", "reject"):
+                plan = self.workflows.status()["plan"]
+                if not plan or payload.get("plan_id") != plan["plan_id"] or payload.get("g") != generation:
+                    return False, "Plan périmé ou absent"
         if action != "swap" and action not in commands:
             return False, f"étape incompatible ({phase})"
         if payload.get("g") is not None:
@@ -483,6 +518,28 @@ class LiveController:
         if not self.busy.acquire(False):
             return False, "opération en cours"
         try:
+            if self.abort.is_set() or phase != self.phase or generation != self._generation:
+                raise ValueError("Étape périmée")
+            if action == "session":
+                self.workflows.start()
+                try:
+                    self.cameras.start()
+                except Exception:
+                    self.workflows.finish("INTERRUPTED")
+                    raise
+                with self._state_lock:
+                    self._generation += 1
+                    if self.abort.is_set():
+                        self.workflows.finish("INTERRUPTED")
+                        if hasattr(self.cameras, "stop"):
+                            self.cameras.stop()
+                        raise ValueError("STOP verrouillé")
+                    self.note = "Session ouverte · acquisition TOP et SIDE"
+                    self.preset = self.trajectory = self.residual = None
+                    self.target = self.target_index = None
+                    self._clear_observation()
+                self.busy.release()
+                return True, ""
             if action in ("arm", "simulate"):
                 self.poses.reload_presets()
             if action == "arm":
@@ -500,7 +557,7 @@ class LiveController:
                     raise ValueError(f"autotest hors enveloppe : {why}")
                 self.check()
                 self.percent = percent
-            elif action in ("simulate", "return", "resume"):
+            elif action in ("simulate", "return", "resume", "reject"):
                 if not models_ready:
                     raise ValueError("modèle SEG indisponible")
                 self.check()
@@ -517,6 +574,11 @@ class LiveController:
             self.busy.release()
             return False, str(exc)
         with self._state_lock:
+            if self.abort.is_set():
+                self.busy.release()
+                return False, "STOP verrouillé"
+            if self.workflows and action in ("return", "reject"):
+                self.workflows.decide("VALIDATE" if action == "return" else "REJECT")
             self._generation += 1
             self.action = action
             self.phase = "BUSY"
@@ -538,6 +600,10 @@ class LiveController:
                 phase = self._do_arm(100)
             elif action == "simulate":
                 phase = self._do_simulate()
+            elif action == "reject":
+                self._set_note("Nouvelle acquisition TOP/SIDE et vérification de la trajectoire")
+                self._clear_observation()
+                phase = self._after()
             elif action == "return":
                 phase = self._do_return()
             elif action == "resume":
@@ -548,8 +614,12 @@ class LiveController:
                 raise ValueError(f"action inconnue : {action}")
             self.check()
             with self._state_lock:
+                if self.abort.is_set():
+                    return
                 self.phase = phase
                 self._generation += 1
+                if self.workflows and phase == "NEAR" and action in ("return", "resume"):
+                    self.workflows.finish("SUCCESS", self.q, _json_safe(self.residual))
         except Exception as exc:  # noqa: BLE001
             if not self.abort.is_set():
                 self.request_stop(str(exc))
@@ -1102,6 +1172,13 @@ class LiveController:
     def _after(self) -> str:
         if self._observe("Fracture") is None:
             return "MASK"
+        if self.workflows:
+            require(self.target is not None and self.q is not None, "pose de fracture absente")
+            require(np.allclose(self.q, self.target, atol=2e-4), "consigne de fracture incohérente")
+            alignment = self.preset.alignment if self.preset else ZERO
+            self.trajectory = validate_trajectory(self.target, 100, alignment)
+            require(self.trajectory["valid"], "trajet de retour refusé")
+            self.workflows.propose(self.q, alignment)
         self._set_note("Mesures disponibles · vérifier le trajet de retour avant validation")
         return "OUT"
 

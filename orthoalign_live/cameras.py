@@ -347,6 +347,7 @@ class CameraPair:
                 "usb_path": runtime.usb_path,
                 "name": runtime.name,
                 "frames": runtime.frames,
+                "age_s": time.monotonic() - runtime.last_frame_at if runtime.last_frame_at else None,
             } for i, runtime in enumerate(self.runtime)]
             return {
                 "live": self.live(),

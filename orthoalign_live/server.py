@@ -3,7 +3,7 @@
 Routes principales :
   GET  /api/status, /p09/status          état et heartbeat du Digital Twin
   GET  /api/diagnostic                    diagnostic sans mouvement
-  POST /api/action/<arm|simulate|return|resume|measure|swap|stop>
+  POST /api/action/<session|arm|simulate|return|reject|cancel|resume|measure|swap|stop>
   GET  /api/telemetry                    télémétrie JSON
   GET  /telemetry/stream                 Server-Sent Events (secours sans WebSocket)
   GET  /p09/live/<0|1>, /p09/ai/<0|1>     images 960x540 (jamais le raw 2K)
@@ -38,6 +38,7 @@ from .devices import detect_serial
 from .hardware_lock import HardwareBusy, HardwareLease
 from .telemetry_ws import TelemetryWebSocket
 from .visual import VisualModel
+from .workflows import SessionStore, Workflows, callback_app
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -279,6 +280,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     logs = ROOT / "logs"
     logs.mkdir(parents=True, exist_ok=True)
 
+    callbacks = None
     owner: Optional[HardwareLease] = None
     if not args.synthetic:
         owner = HardwareLease("hardware")
@@ -302,6 +304,17 @@ def main(argv: Optional[list[str]] = None) -> int:
             cameras = CameraPair(auto_start=False)
             vision = SegmentationRuntime()
             controller = build_runtime(camera_pair=cameras, vision=vision, logs_root=logs)
+        from werkzeug.serving import make_server
+        controller.workflows = Workflows(
+            synthetic=args.synthetic,
+            store=SessionStore(os.getenv("ORTHO_SESSION_STORE", str(ROOT / "logs" / "sessions"))),
+        )
+        callback_port = int(os.environ.get("ORTHO_CALLBACK_PORT", "8000"))
+        callbacks = make_server("127.0.0.1", callback_port,
+                                callback_app(controller.workflows, os.getenv("ORTHO_CALLBACK_TOKEN", "")),
+                                threaded=True)
+        threading.Thread(target=callbacks.serve_forever, daemon=True, name="oa-callbacks").start()
+        print(f"WF1–4 · callbacks uniquement : http://127.0.0.1:{callback_port}/api/webhook/<wf>")
         if args.no_ws:
             ws_status: Dict[str, Any] = {"enabled": False}
         else:
@@ -321,7 +334,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("Caméras :", controller.cameras.status().get("devices"), flush=True)
             print("ESP32 :", detect_serial(), flush=True)
             print("Calibration S7 :", controller.calibration.source, flush=True)
-        from werkzeug.serving import make_server
         server = make_server(args.host, args.port, app, threaded=True)
         print("=" * 68, flush=True)
         print(f"OrthoAlign live · source={'SYNTHETIC_TEST' if args.synthetic else 'OA6-P09'}", flush=True)
@@ -348,6 +360,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     finally:
         if controller is not None:
             controller.close()
+        if callbacks is not None:
+            callbacks.shutdown()
+            callbacks.server_close()
         if ws is not None:
             ws.stop()
         if owner is not None:
