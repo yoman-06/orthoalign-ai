@@ -32,6 +32,16 @@ from hybrid_bench import vision
 from hybrid_bench import devices as devices_mod
 from hybrid_bench import cad
 from hybrid_bench.station import Cameras, Station, require
+from orthoalign_live.hardware_lock import HardwareBusy, HardwareLease
+
+# Ancien contrôleur SEG+POSE P09_REAL : il partage le verrou exclusif du
+# contrôleur intégré. Un seul des deux processus peut ouvrir le banc.
+_HARDWARE_LEASE = HardwareLease("hardware")
+try:
+    _HARDWARE_LEASE.acquire()
+except HardwareBusy as exc:
+    raise SystemExit(f"{exc}\nArrêt de l'ancien serveur hybride : utiliser START_JETSON.sh.")
+print("Ancien serveur hybride P09_REAL · verrou matériel exclusif acquis", flush=True)
 
 ROOT = Path(__file__).resolve().parent
 ACTIONS = {"vision", "arm", "probe", "home", "auto", "reference", "cal",

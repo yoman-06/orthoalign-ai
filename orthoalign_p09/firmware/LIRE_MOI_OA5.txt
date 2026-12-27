@@ -1,0 +1,21 @@
+OA5-S7B — CH6 — banc de recherche OrthoAlign (rappel de la documentation d'origine)
+
+Avant toute alimentation des servos : plateau soutenu, S7 physiquement en
+retrait à 180°, course libre et zone dégagée, arrêt d'urgence vérifié.
+
+Arduino IDE : bibliothèque Adafruit PWM Servo Driver Library 3.x et Adafruit
+BusIO. Ouvrir OA5_S7B/OA5_S7B.ino. Même carte, même partition, effacement
+complet désactivé. Ne jamais recopier seulement le .ino : Banc.h et Path.h
+font partie du firmware. La NVS contient la calibration des six axes.
+
+Moniteur série à 115200, nouvelle ligne. Après redémarrage : id puis s7.
+Attendu : OA5 READY puis OA5-S7B CH=6 CONFIG=OK. Un défaut ou IDLE_OFF avant
+armement est normal. En cas de doute, ne pas armer.
+
+Ne pas écrire dans la NVS. Ne pas modifier les conventions cinématiques ni la
+géométrie mécanique pour faire passer un test logiciel. Le contrôleur
+orthoalign_live ne remplace pas la NVS : il envoie limit 120, arm, move et
+rail, et c'est le firmware qui calcule l'IK et les PWM.
+
+Un STOP logiciel laisse un couple résiduel possible. En cas de danger, couper
+l'alimentation des servos et utiliser l'arrêt matériel.

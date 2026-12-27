@@ -4,8 +4,11 @@ ESP32 -> Jetson:  READY | HB (every 1 s) | BTN START|STOP|RESET   (debounced on 
 Jetson -> ESP32:  LED <GREEN|YELLOW|RED> <ON|OFF|BLINK>
 Safety: if the panel heartbeat is lost, a STOP is published (nobody can press STOP anymore).
 """
-import rclpy
+import os
+import sys
 import time
+
+import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 from std_msgs.msg import String
@@ -84,6 +87,11 @@ class PanelNode(Node):
 
 
 def main():
+    if os.environ.get("ORTHO_LEGACY_HARDWARE") != "1":
+        print("Ancien panel_node désactivé : le contrôleur orthoalign_live est seul "
+              "propriétaire du matériel. Pour un essai legacy explicite : "
+              "ORTHO_LEGACY_HARDWARE=1 ros2 run orthoalign_core panel_node", file=sys.stderr)
+        return
     rclpy.init()
     node = PanelNode()
     try:

@@ -27,11 +27,13 @@ from . import measurement_bridge as measurement_bridge
 #   ros2 run orthoalign_core gateway --ros-args -p webhook_wf1:=https://...
 # WF2 existe en deux exemplaires : "from backend" (plan en attente, pousse par
 # ce gateway) et "from digital twin" (decision humaine, declenchee depuis l'UI).
-WEBHOOK_WF1 = "https://stg-orch-api.abafusion.ai/webhook/webhook-froxusu60s54c5g0xw6poqhf/test"
-WEBHOOK_WF2 = "https://stg-orch-api.abafusion.ai/webhook/webhook-lcnpchr5pbm6k3akhuziuqc1/test"
-WEBHOOK_WF2_TWIN = "https://stg-orch-api.abafusion.ai/webhook/webhook-d6pf70a8pununhvrfcwbyacg/test2"
-WEBHOOK_WF3 = "https://stg-orch-api.abafusion.ai/webhook/webhook-bomt6fd6imeng1z5itwkj7gf/wf"
-WEBHOOK_WF4 = "https://stg-orch-api.abafusion.ai/webhook/webhook-sg1dk7jh6m0nqb9pdcmag3zi/FINALE"
+# Aucune URL de webhook n'est versionnée : fournir ORTHO_WEBHOOK_WF1..WF4
+# (ou les paramètres ROS webhook_wf*) dans l'environnement de déploiement.
+WEBHOOK_WF1 = os.environ.get("ORTHO_WEBHOOK_WF1", "")
+WEBHOOK_WF2 = os.environ.get("ORTHO_WEBHOOK_WF2", "")
+WEBHOOK_WF2_TWIN = os.environ.get("ORTHO_WEBHOOK_WF2_TWIN", "")
+WEBHOOK_WF3 = os.environ.get("ORTHO_WEBHOOK_WF3", "")
+WEBHOOK_WF4 = os.environ.get("ORTHO_WEBHOOK_WF4", "")
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -137,6 +139,10 @@ class GatewayNode(Node):
 
     def post_webhook_sync(self, url, payload, timeout=6.0, quiet=False):
         """Envoi bloquant : sert quand on attend une reponse (session_id de WF1)."""
+        if not url:
+            if not quiet:
+                self.get_logger().warn('Webhook non configuré (ORTHO_WEBHOOK_WF*)')
+            return None
         try:
             r = requests.post(url, json=payload, timeout=timeout,
                               headers={"X-Ortho-Source": "orthoalign-gateway"})
@@ -959,8 +965,8 @@ class GatewayNode(Node):
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Autorise toutes les origines (pour le dev)
-    allow_credentials=True,
+    allow_origins=[origin.strip() for origin in os.environ.get("ORTHO_CORS_ORIGINS", "*").split(",")],
+    allow_credentials=os.environ.get("ORTHO_CORS_ORIGINS", "*").strip() != "*",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1044,4 +1050,6 @@ def status():
     return {"status": "running", "session_id": node.session_id if node else None}
 
 def main():
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    host = os.environ.get("ORTHO_GATEWAY_HOST", "127.0.0.1")
+    port = int(os.environ.get("ORTHO_GATEWAY_PORT", "8000"))
+    uvicorn.run(app, host=host, port=port)
