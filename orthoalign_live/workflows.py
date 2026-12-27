@@ -89,15 +89,17 @@ class Workflows:
                     reply = requests.post(self.urls[wf], json=payload, timeout=(2, 4),
                                           allow_redirects=False)
                     if not 200 <= reply.status_code < 300:
-                        raise ValueError(f"HTTP {reply.status_code}")
+                        raise ValueError(f"HTTP {reply.status_code} · {reply.text[:300]}")
                     try:
                         data = reply.json()
                     except ValueError:
                         continue
-                    self.receive(wf, data)
+                    # The webhook response acknowledges delivery. Results arrive via ngrok.
+                    if isinstance(data, dict) and (data.get("event_type") or data.get("event") or data.get("payload")):
+                        self.receive(wf, data)
                 except (requests.RequestException, ValueError) as exc:
                     with self.lock:
-                        self.error = f"{wf} · {type(exc).__name__} · envoi non confirmé"
+                        self.error = f"{wf} · {exc} · envoi non confirmé"
                 finally:
                     if payload.get("event_type") == "ACQUISITION_UPDATED":
                         with self.lock:
@@ -139,7 +141,7 @@ class Workflows:
             if self.active:
                 raise ValueError("Session déjà ouverte")
             if self.pending:
-                raise ValueError("Retour SESSION_STARTED de WF1 toujours attendu")
+                raise ValueError(self.error or "Retour SESSION_STARTED de WF1 toujours attendu")
             self.active = True
             self.error = self.decision = ""
             self.session, self.acquisition, self.validation, self.reply_plan = {}, {}, {}, {}
@@ -185,6 +187,14 @@ class Workflows:
                                frames_received=st["frames"], fps=camera["fps_measured"],
                                last_frame_timestamp=st["last"])
                     st["tick"] = now
+
+    def acquisition_click(self, cameras):
+        with self.lock:
+            if not self.active:
+                raise ValueError("Démarrer la session avant l’acquisition")
+            for stream in self.streams.values():
+                stream["tick"] = 0
+            self.observe(cameras)
 
     def propose(self, current, target):
         with self.lock:

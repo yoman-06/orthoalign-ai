@@ -122,6 +122,16 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
         except Exception as exc:
             return jsonify(error=str(exc)), 409
 
+    @app.post("/api/workflows/acquisition")
+    def acquisition_event():
+        try:
+            if controller.workflows is None:
+                raise ValueError("Workflows indisponibles")
+            controller.workflows.acquisition_click(controller._camera_status())
+            return jsonify(ok=True)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+
     @app.get("/api/health")
     def health() -> Response:
         status = controller.status()
