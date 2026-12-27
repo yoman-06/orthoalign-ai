@@ -290,7 +290,10 @@ class Workflows:
             if wf == "WF1" and event == "SESSION_STARTED":
                 if sid == self.session_id and self.session:
                     return True
-                if self.session_id or sid in self.seen or not (self.active or self.pending):
+                if sid in self.seen:
+                    self.error = f"WF1 · session_id déjà utilisé ({sid}). WF1 doit générer un identifiant unique pour chaque session."
+                    return False
+                if self.session_id or not (self.active or self.pending):
                     return False
                 if not body.get("session_status") or body.get("validation_status", "VALID") != "VALID":
                     return False
@@ -368,5 +371,8 @@ def callback_app(workflows, token=""):
         if channel is not None and channel not in CHANNELS:
             return jsonify(received=False), 404
         accepted = workflows.receive(channel, request.get_json(silent=True))
-        return jsonify(received=accepted, wf=wf), 200 if accepted else 409
+        if not accepted:
+            return jsonify(received=False, wf=wf, error=workflows.status()["error"] or
+                           "Réponse incompatible avec la session ou le plan attendu"), 409
+        return jsonify(received=True, wf=wf), 200
     return app
