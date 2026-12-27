@@ -1,12 +1,9 @@
 # Profils d’alignement OA6
 
-Le Twin Windows et le backend Jetson utilisent la branche `integration/range6-profiles`. Le profil bleu utilise les réglages de `config/fracture_presets.json`. Le profil vert utilise la boucle visuelle Range6 du dossier `range6/`. La vue caméra et la vue 3D partagent le profil actif.
+Le Twin Windows et le backend Jetson utilisent la branche `integration/range6-profiles`. Démarrer la session ouvre la campagne visuelle Range6, les deux caméras et le suivi YOLO/OpenCV. La vue caméra et la vue 3D partagent la même campagne.
 
 ## Commandes et retour d’état
 
-Le Twin initial appelait `/api/action/return` pour valider le plan OA6. Le contrôleur de l’archive attend `correct` après la phase OUT. Son serveur autonome vérifie l’origine, le port local dynamique et le jeton de sa propre page. Le tunnel Windows transfère déjà le port 5000 du contrôleur OA6. Le nouveau panneau `src/components/RangeCampaign.tsx` passe par ce tunnel et utilise la même paire de caméras que le profil bleu.
-
-- Le bouton de profil appelle `POST /api/profile/range6` ou `/api/profile/preset`. La couleur reflète `alignment_profile` reçu de `/p09/status`. Sélectionner le profil avant de démarrer la session.
 - `orthoalign_live/server.py` limite ces routes et `POST /api/range6/event` au tunnel local et aux origines Windows sur le port 5173. L’onglet propriétaire transmet `X-Session`. Le signal `beat` toutes les 250 ms fournit la phase et la génération. Une commande utilise la génération affichée et sa propre confirmation. Une génération périmée, un deuxième opérateur et un double clic sont refusés.
 - `orthoalign_live/range6.py` démarre l’acquisition et le modèle sur « Démarrer la session ». « Analyser les vues » permet de vérifier les masques. Le premier chargement TensorRT peut prendre plusieurs minutes. Les mesures utilisent les images 960 × 540.
 - `range6/app/demo.py` traite les actions. Le passage par BUSY est asynchrone. Un HTTP 200 seul ne confirme aucun mouvement. L’interface affiche l’erreur JSON ou l’état renvoyé.
@@ -15,13 +12,15 @@ Le Twin initial appelait `/api/action/return` pour valider le plan OA6. Le contr
 |---|---|---|---|
 | Armer | arm | OFF | READY après identification, autotests et retrait S7 |
 | Fracture | simulate | READY, FIN ou PARTIAL | OUT |
-| Start · Aligner | correct | OUT ou RECOVER | FIN, PARTIAL, HALT ou RETRAIT selon le contrôle |
+| Valider · Aligner | correct | OUT ou RECOVER | FIN, PARTIAL, HALT ou RETRAIT selon le contrôle |
+| Rejeter | reject | OUT ou RECOVER | Nouvelle acquisition des points et nouveau plan WF2 |
+| Annuler | cancel | Plan en attente | Décision CANCEL et arrêt de session |
 | Home | home | OUT, RECOVER, RETRAIT, HALT, FIN ou PARTIAL | READY après retour |
 | STOP | /api/action/stop | Toutes phases | Avant armement et au repos, fin de session. Pendant la commande ou après armement, arrêt verrouillé |
 
 L’opérateur vérifie chaque mouvement, notamment le retrait physique de S7 avant Fracture. Le chemin série vérifie `OA6 READY` puis `RANGE6 120` avant armement. Un FAULT interdit l’armement. Après un arrêt verrouillé, inspecter le banc avant de relancer le service. Le STOP logiciel peut laisser du couple. Utiliser l’arrêt matériel en cas de danger.
 
-Le Twin reçoit les consignes par la télémétrie existante. Les workflows reçoivent la référence nominale HOME en WF2, la décision à Start et, en FIN, la consigne obtenue et les écarts en pixels. La position physique reste inconnue sans encodeurs. FIN demande deux contrôles des six paires de points à 2 px près. Les résultats locaux sont dans `range6/logs/<horodatage>/`.
+Le Twin reçoit les consignes par la télémétrie existante. Les workflows reçoivent la référence nominale HOME en WF2, la décision à Valider et, en FIN, la consigne obtenue et les écarts en pixels. La position physique reste inconnue sans encodeurs. FIN demande deux contrôles des six paires de points à 2 px près. Les résultats locaux sont dans `range6/logs/<horodatage>/`.
 
 ## Installation et retour arrière
 

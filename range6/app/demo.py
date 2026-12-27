@@ -458,7 +458,7 @@ class Demo(Station):
         try:
             if a not in ('720','1080','1440'):self.check()
             require(e.get('g')==self.gen,'Actualiser la page')
-            choices={'OFF':['swap','preview','zview','arm','720','1080','1440'],'READY':['simulate'],'OUT':['correct','home'],'RETRAIT':['home'],'RECOVER':['correct','home'],'FIN':['home','simulate'],'PARTIAL':['home','simulate'],'HALT':['home']}
+            choices={'OFF':['swap','preview','zview','arm','720','1080','1440'],'READY':['simulate'],'OUT':['correct','reject','home'],'RETRAIT':['home'],'RECOVER':['correct','reject','home'],'FIN':['home','simulate'],'PARTIAL':['home','simulate'],'HALT':['home']}
             if self.phase in ('READY','BENCH') and self.armed and self.rail==180:
                 choices.setdefault(self.phase,['home']).extend(['calc6','apply6'])
                 if a in ('calc6','apply6'):
@@ -468,7 +468,7 @@ class Demo(Station):
                 choices[self.phase]+=['jog/'+j+'/'+sig+'/'+m for j in ('X','Y','Z','Pitch','Yaw') for sig in ('+','-') for m in ('normal','fin')]
             require(a in choices.get(self.phase,[]),'Étape incompatible')
             if a in ('preview','zview'):require(self.ready,'Chargement du modèle')
-            if a not in ('swap','preview','zview','720','1080','1440'):
+            if a not in ('reject','swap','preview','zview','720','1080','1440'):
                 require(e.get('ok') is True and self.ready,'Confirmer le banc et attendre le modèle')
                 require(shutil.disk_usage(ROOT).free>500000000,'Libérer 500 Mo')
             self.gen+=1;phase=self.phase;self.phase='BUSY'
@@ -494,7 +494,15 @@ class Demo(Station):
                     self.eye.detect();self.set('Vérifier les deux masques et le suivi')
                 elif a in ('calc6','apply6'):phase=self.bench6(a,phase)
                 elif a=='arm':phase=self.initial()
-                elif a=='simulate':phase=self.simulate()
+                elif a in ('simulate','reject'):
+                    if a == 'simulate':
+                        phase = self.simulate()
+                    else:
+                        self.on_action(a, 'BUSY')
+                    self.measure('plan_'+str(time.time_ns()), True)
+                    self.plan_residual = dict(dx=self.tips.tolist(), dy=self.offsets.tolist())
+                    phase = 'OUT'
+                    self.set('Mesure TOP/SIDE disponible · valider ou rejeter le plan')
                 elif a.startswith('jog/'):phase=self.jog(a,phase)
                 elif a=='correct':
                     self.on_action(a, 'BUSY')

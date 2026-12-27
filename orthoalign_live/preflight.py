@@ -128,8 +128,6 @@ def collect(*, probe_hardware: bool = True, check_ownership: bool = True) -> Dic
             blockers.append(f"port WebSocket {ws_port} déjà utilisé")
 
         from .calibration import S7Calibration
-        from .pose_bank import DEFAULT_PRESETS, load_poses, load_presets
-        from .kinematics import validate_trajectory
 
         model = ROOT / "orthoalign_p09" / "weights" / "model.onnx"
         digest = ""
@@ -150,39 +148,19 @@ def collect(*, probe_hardware: bool = True, check_ownership: bool = True) -> Dic
             }
         except Exception as exc:  # noqa: BLE001
             blockers.append(f"calibration S7 : {exc}")
-        try:
-            import hashlib
-            import json
-            poses, tests = load_poses()
-            presets = load_presets(DEFAULT_PRESETS, poses)
-            for preset in presets:
-                plan = validate_trajectory(preset.fracture, 100, preset.alignment)
-                if not plan["valid"]:
-                    blockers.append(f"F{preset.id} : {plan['errors']}")
-            checks["presets"] = {f"F{p.id}": list(p.alignment) for p in presets}
-            plan_hash = hashlib.sha256((ROOT / "config" / "poses30.json").read_bytes()).hexdigest()
-            document = json.loads((ROOT / "config" / "poses30.json").read_text(encoding="utf-8"))
-            canonical = hashlib.sha256(json.dumps(
-                document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-            checks["poses"] = {"count": len(poses), "unique": len(set(poses)), "tests": len(tests),
-                               "sha256_canonical": canonical, "file_sha256": plan_hash,
-                               "expected_canonical": EXPECTED_PLAN_SHA}
-            if len(tests) != 12:
-                blockers.append(f"plan OA6 : {len(tests)} autotests au lieu de 12")
-            if canonical != EXPECTED_PLAN_SHA:
-                blockers.append("plan OA6 V2 différent de l'empreinte attendue 00169df9…")
-        except Exception as exc:  # noqa: BLE001
-            blockers.append(f"poses : {exc}")
-        firmware = ROOT / "orthoalign_p09" / "firmware" / "OA6_P09"
-        firmware_files = ("OA6_P09.ino", "Banc.h", "Geometrie.h", "Path.h", "Combo.h")
+        from shutil import which
+        if not which("g++"):
+            blockers.append("Range6 nécessite g++ pour la cinématique inverse")
+        firmware = ROOT / "range6" / "firmware" / "OA6_P09"
+        firmware_files = ("OA6_P09.ino", "Banc.h", "Geometrie.h", "Path.h", "Combo.h", "Live.h", "Ranges.h")
         checks["firmware"] = {
             "version": "OA6-P09",
             "path": str(firmware),
             "files": {name: (firmware / name).is_file() for name in firmware_files},
-            "five_files": all((firmware / name).is_file() for name in firmware_files),
+            "complete": all((firmware / name).is_file() for name in firmware_files),
         }
-        if not checks["firmware"]["five_files"]:
-            blockers.append("dossier firmware OA6_P09 incomplet (cinq fichiers requis)")
+        if not checks["firmware"]["complete"]:
+            blockers.append("dossier firmware OA6_P09 incomplet (sources Range6 requises)")
 
         if check_ownership:
             from .hardware_lock import HardwareBusy, HardwareLease
@@ -273,8 +251,7 @@ def _print_human(report: Dict[str, Any]) -> None:
               f"· rw={serial.get('readable')}/{serial.get('writable')}")
     print(f"ROS 2   : {report['checks'].get('ros')}")
     print(f"S7      : {report['checks'].get('calibration_s7')}")
-    print(f"Poses   : {report['checks'].get('poses')}")
-    print(f"Alignements préréglés : {report['checks'].get('presets')}")
+    print("Alignement : Range6 · mesures TOP/SIDE")
     print(f"Propriétaire matériel : {report['checks'].get('hardware_owner')}")
     for warning in report["warnings"]:
         print("AVERTISSEMENT:", warning)

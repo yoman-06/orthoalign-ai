@@ -101,8 +101,8 @@ class LiveController:
         self.synthetic = bool(synthetic)
         self.logs_root = Path(logs_root) if logs_root else Path(__file__).resolve().parent.parent / "logs"
         state_file = "presets_oa6_synthetic.json" if synthetic else "presets_oa6.json"
-        self.poses = poses or PoseBank(presets_path=DEFAULT_PRESETS,
-                                       state_path=self.logs_root / state_file)
+        self.poses = poses or (PoseBank(presets_path=DEFAULT_PRESETS,
+                                       state_path=self.logs_root / state_file) if synthetic else None)
         if link is None:
             from .devices import detect_serial
             device = detect_serial().get("device") or None
@@ -131,7 +131,7 @@ class LiveController:
         self.park_features: List[Dict[str, Any]] = []
         self.residual: Optional[Dict[str, Any]] = None
         self.target_observations: Optional[np.ndarray] = None
-        self.cycles = int(self.poses.status().get("cycles", 0))
+        self.cycles = int(self.poses.status().get("cycles", 0)) if self.poses else 0
         self.action = ""
         self.trajectory: Optional[Dict[str, Any]] = None
         self.last_error = ""
@@ -336,6 +336,10 @@ class LiveController:
                 for command, label, confirm in PHASE_ACTIONS.get(phase, [])]
 
     def _campaign(self) -> Dict[str, Any]:
+        if not self.synthetic:
+            demo = self.range6.demo
+            return {"phase": demo.phase if demo else self.phase, "armed": bool(demo and demo.armed),
+                    "target_pose_source": "range6", "cycles": demo.i if demo else 0}
         status = self.poses.status()
         return {
             **status,
@@ -540,6 +544,8 @@ class LiveController:
         if action in ("stop", "cancel"):
             self.operator_stop(cancel=action == "cancel")
             return True, ""
+        if not self.synthetic:
+            return False, "Utiliser la campagne Range6"
         camera_only = action == "session" and phase == "STOP" and self.workflows is not None
         if self.abort.is_set() and not camera_only:
             return False, "STOP verrouillé · redémarrer le service après inspection"
@@ -1307,7 +1313,7 @@ class LiveController:
                      "connected": getattr(self.link, "connected", False),
                      "protocol": "OA6-P09", "baud": 115200, "channel_s7": 6},
             "calibration": self.calibration.describe(),
-            "campaign": self.poses.status(),
+            "campaign": self._campaign(),
             "uom": {"pose": "mm/deg (interne), m/rad (ROS2)", "vision": "px/deg"},
             "safety": SAFETY_NOTE,
         }

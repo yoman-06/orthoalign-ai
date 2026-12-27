@@ -135,5 +135,6 @@ def test_runtime_wiring_without_hardware(tmp_path, monkeypatch):
     monkeypatch.setattr("orthoalign_live.devices.detect_serial", lambda: {"device": None})
     monkeypatch.setattr("orthoalign_live.controller.LiveController._start_model_preload", lambda self: None)
     controller = build_runtime(logs_root=tmp_path, camera_pair=SyntheticCameras(), vision=SyntheticVision())
-    assert controller.poses.status()["total"] == 3
+    assert controller.poses is None
+    assert controller.status()["campaign"]["target_pose_source"] == "range6"
     assert controller.phase == "OFF" and not controller.link.connected

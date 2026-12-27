@@ -67,10 +67,7 @@ class RangeProfile:
                     if (d.phase != "OFF" or d.armed or d.abort.is_set() or d.busy.locked()
                             or d.port or (owner != self.owner and time.monotonic() - d.beat < 3)):
                         raise ValueError("Profil verrouillé pendant la campagne")
-                    if mode == "preset":
-                        self.close()
-                    return
-                if mode == "preset":
+                    self.owner = owner
                     return
                 if c.workflows and c.workflows.active:
                     raise ValueError("Session en cours")
@@ -102,6 +99,8 @@ class RangeProfile:
                 if demo.abort.is_set() or c.abort.is_set():
                     raise ValueError("STOP verrouillé")
                 self.acquiring = True
+                self.preview_pending = True
+                self.camera_paused = False
                 demo.gen += 1
                 for work in (demo.guard, lambda: self.prepare_model(demo), demo.eye.run):
                     thread = threading.Thread(target=work, daemon=True)
@@ -142,10 +141,12 @@ class RangeProfile:
         wf = self.controller.workflows
         if not wf or not d or d.abort.is_set():
             return
-        if action == "simulate" and phase == "OUT":
+        if action in ("simulate", "reject") and phase == "OUT":
             if not wf.active:
                 wf.start()
-            wf.propose(d.q, [0.0] * 6)
+            wf.propose(d.q, [0.0] * 6, d.plan_residual)
+        elif action == "reject" and phase == "BUSY":
+            wf.decide("REJECT")
         elif action == "correct" and phase == "BUSY":
             wf.decide("VALIDATE")
         elif action == "correct" and phase == "FIN":
@@ -180,15 +181,40 @@ class RangeProfile:
                     else:
                         d.gen += 1
                 d.beat = now
+                if self.acquiring and d.phase == "OFF" and not d.abort.is_set():
+                    if not d.c.live():
+                        self.preview_pending = True
+                    elif self.preview_pending and d.ready and not d.busy.locked():
+                        d.launch({"a": "preview", "g": d.gen})
+                        self.preview_pending = False
+            elif action == "acquisition" and self.acquiring:
+                self.controller.workflows.acquisition_click(self.controller._camera_status())
             elif data.get("g") != d.gen:
                 raise ValueError("Étape périmée")
             elif action == "session":
                 self.start(d)
-            elif action in ("arm", "simulate", "correct", "home", "preview", "swap") and self.acquiring:
+            elif action in ("camera_on", "camera_off") and self.acquiring:
+                if d.phase != "OFF" or d.busy.locked() or d.port or d.abort.is_set():
+                    raise ValueError("Caméras verrouillées pendant le mouvement")
+                if action == "camera_off":
+                    self.controller.cameras.stop()
+                    d.eye.reset()
+                    self.camera_paused = True
+                else:
+                    self.controller.cameras.start()
+                    self.camera_paused = False
+                    self.preview_pending = True
+                d.gen += 1
+                if self.controller.workflows:
+                    self.controller.workflows.observe(self.controller._camera_status())
+            elif action in ("arm", "reject", "simulate", "correct", "home", "preview", "swap") and self.acquiring:
+                wf = self.controller.workflows
+                if action == "correct" and (not wf or not wf.active or not wf.plan or wf.decision in ("REJECT", "CANCEL")):
+                    raise ValueError("Recalculer le plan avant validation")
                 d.launch(data)
             else:
                 raise ValueError("Action Range6 indisponible")
-            return dict(d.info(), acquiring=self.acquiring)
+            return dict(d.info(), acquiring=self.acquiring, camera_paused=getattr(self, "camera_paused", False))
 
     def close(self):
         with self.lock:

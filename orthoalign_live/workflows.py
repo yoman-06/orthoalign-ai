@@ -37,6 +37,17 @@ class SessionStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
 
+    def reserve(self, prefix):
+        numbers = [path.stem[len(prefix):] for path in self.root.glob(prefix + "*.jsonl")]
+        number = max((int(n) for n in numbers if n.isascii() and n.isdecimal()), default=0) + 1
+        while True:
+            session_id = f"{prefix}{number:03d}"
+            try:
+                (self.root / f"{session_id}.jsonl").touch(exist_ok=False)
+                return session_id
+            except FileExistsError:
+                number += 1
+
     def append(self, session_id, record):
         safe_id = "".join(c for c in session_id if c.isalnum() or c in "-_")
         if not safe_id:
@@ -59,7 +70,11 @@ class Workflows:
         self.outbox = queue.Queue()
         self.active = False
         self.session_id = ""
-        self.seen = set()
+        self.workflow_session_id = ""
+        self.session_requested_at = ""
+        self.local_counter = 0
+        self.audit_id = ""
+        self.require_start_timestamp = False
         self.plan = None
         self.error = ""
         self.session = {}
@@ -72,6 +87,13 @@ class Workflows:
         self.queued_updates = set()
         self.worker = threading.Thread(target=self._deliver, daemon=True, name="oa-workflows")
         self.worker.start()
+
+    def local_session_id(self):
+        prefix = datetime.now(timezone.utc).strftime("ORTHO-%Y%m%d-")
+        if self.store:
+            return self.store.reserve(prefix)
+        self.local_counter += 1
+        return f"{prefix}{self.local_counter:03d}"
 
     def close(self):
         self.outbox.put(None)
@@ -89,15 +111,17 @@ class Workflows:
                     reply = requests.post(self.urls[wf], json=payload, timeout=(2, 4),
                                           allow_redirects=False)
                     if not 200 <= reply.status_code < 300:
-                        raise ValueError(f"HTTP {reply.status_code}")
+                        raise ValueError(f"HTTP {reply.status_code} · {reply.text[:300]}")
                     try:
                         data = reply.json()
                     except ValueError:
                         continue
-                    self.receive(wf, data)
+                    # The webhook response acknowledges delivery. Results arrive via ngrok.
+                    if isinstance(data, dict) and (data.get("event_type") or data.get("event") or data.get("payload")):
+                        self.receive(wf, data)
                 except (requests.RequestException, ValueError) as exc:
                     with self.lock:
-                        self.error = f"{wf} · {type(exc).__name__} · envoi non confirmé"
+                        self.error = f"{wf} · {exc} · envoi non confirmé"
                 finally:
                     if payload.get("event_type") == "ACQUISITION_UPDATED":
                         with self.lock:
@@ -118,12 +142,12 @@ class Workflows:
                         v.get("stream_id") == body["stream_id"])]
                 self.pending.append((wf, body))
                 return
-            body["session_id"] = self.session_id
-        session_id = str(body.get("session_id") or self.session_id)
+            body["session_id"] = self.workflow_session_id or self.session_id
+        session_id = self.audit_id or self.session_id
         if session_id:
             self._persist(session_id, "outgoing", wf, body)
         if body.get("event_type") == "ACQUISITION_UPDATED":
-            key = (self.session_id, body["stream_id"])
+            key = (body["session_id"], body["stream_id"])
             if key in self.queued_updates:
                 return
             self.queued_updates.add(key)
@@ -139,14 +163,23 @@ class Workflows:
             if self.active:
                 raise ValueError("Session déjà ouverte")
             if self.pending:
-                raise ValueError("Retour SESSION_STARTED de WF1 toujours attendu")
+                # The previous local session ended before WF1 assigned a remote ID.
+                # Retain its undelivered payloads in that session's audit file.
+                for channel, payload in self.pending:
+                    self._persist(self.audit_id, "undelivered", channel, payload)
+                self.pending.clear()
+                self.require_start_timestamp = True
             self.active = True
             self.error = self.decision = ""
             self.session, self.acquisition, self.validation, self.reply_plan = {}, {}, {}, {}
             self.plan = None
             self.streams = {}
-            self.session_id = "" if self.urls.get("WF1") else "LOCAL-" + uuid.uuid4().hex[:12]
-            self._send("WF1", event_type="SESSION_STARTED", source="digital_twin", device_id="ESP32-001")
+            self.audit_id = self.local_session_id()
+            self.session_id = "" if self.urls.get("WF1") else self.audit_id
+            self.workflow_session_id = ""
+            self.session_requested_at = stamp()
+            self._send("WF1", event_type="SESSION_STARTED", source="digital_twin",
+                       device_id="ESP32-001", timestamp=self.session_requested_at)
 
     def observe(self, cameras):
         with self.lock:
@@ -186,7 +219,15 @@ class Workflows:
                                last_frame_timestamp=st["last"])
                     st["tick"] = now
 
-    def propose(self, current, target):
+    def acquisition_click(self, cameras):
+        with self.lock:
+            if not self.active:
+                raise ValueError("Démarrer la session avant l’acquisition")
+            for stream in self.streams.values():
+                stream["tick"] = 0
+            self.observe(cameras)
+
+    def propose(self, current, target, residual=None):
         with self.lock:
             if not self.active:
                 return
@@ -194,6 +235,8 @@ class Workflows:
             self.plan = dict(plan_id="PLAN-" + uuid.uuid4().hex[:12], plan_status="PENDING",
                              current_position=start, target_position=end,
                              proposed_movement={"delta_" + k: round(end[k] - start[k], 5) for k in AXES})
+            if residual is not None:
+                self.plan["image_residual_px"] = residual
             self.decision = ""
             self.reply_plan = {}
             self._send("WF2", **self.plan)
@@ -244,6 +287,23 @@ class Workflows:
         if not isinstance(body, dict) or body.get("success") is False or body.get("valid") is False:
             return False
         event = body.get("event_type") or body.get("event")
+        # The reduced WF1 payloads in Digital Twin Data Flow omit event_type.
+        if not event and (wf is None or wf == "WF1"):
+            if body.get("session_status") == "COMPLETED":
+                event = "SESSION_COMPLETED"
+            elif body.get("session_status") == "INITIALIZED" and body.get("start_timestamp"):
+                event = "SESSION_STARTED"
+            elif body.get("stream_id"):
+                if body.get("error_status") == "OPEN" or body.get("error_type"):
+                    event = "ACQUISITION_ERROR"
+                if body.get("acquisition_status") == "RESUMED" or body.get("error_status") == "RESOLVED":
+                    event = "ACQUISITION_RESUMED"
+                elif "quality_status" in body or "fps" in body:
+                    event = "ACQUISITION_UPDATED"
+                elif not event and body.get("acquisition_status") == "STARTED":
+                    event = "ACQUISITION_STARTED"
+            if event:
+                body = dict(body, event_type=event)
         item = body.get("plan", body)
         if not isinstance(item, dict):
             return False
@@ -261,22 +321,40 @@ class Workflows:
                 else:
                     wf = "WF1"
             if wf == "WF1" and event == "SESSION_STARTED":
-                if sid == self.session_id and self.session:
-                    return True
-                if self.session_id or sid in self.seen or not (self.active or self.pending):
+                if sid == self.workflow_session_id and self.session:
+                    return body.get("start_timestamp") == self.session.get("start_timestamp")
+                if self.session_id or not (self.active or self.pending):
                     return False
                 if not body.get("session_status") or body.get("validation_status", "VALID") != "VALID":
                     return False
-                self.session_id = sid
-                self.seen.add(sid)
-                self.session = body.copy()
-                self._persist(sid, "incoming", wf, body)
+                started = body.get("start_timestamp")
+                if self.require_start_timestamp and started != self.session_requested_at:
+                    return False
+                if started and self.session_requested_at:
+                    try:
+                        received_at = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                        requested_at = datetime.fromisoformat(self.session_requested_at.replace("Z", "+00:00"))
+                        if received_at.timestamp() < requested_at.timestamp() - 1:
+                            return False
+                    except (ValueError, TypeError, AttributeError):
+                        return False
+                self.require_start_timestamp = False
+                self.workflow_session_id = sid
+                self.session_id = self.audit_id or self.local_session_id()
+                self.session = dict(body, session_id=self.session_id)
+                self.error = ""
+                self._persist(self.session_id, "incoming", wf, body)
                 for channel, payload in self.pending:
                     self._send(channel, **payload)
                 self.pending.clear()
                 return True
-            if sid != self.session_id:
+            if sid != (self.workflow_session_id or self.session_id):
                 return False
+            body = copy.deepcopy(body)
+            body["session_id"] = self.session_id
+            item = body.get("plan", body)
+            item["session_id"] = self.session_id
+            sid = self.session_id
             if wf == "WF1":
                 if event == "SESSION_COMPLETED" or body.get("session_status") == "COMPLETED":
                     if self.active:
@@ -307,7 +385,10 @@ class Workflows:
             if wf in ("WF2", "WF2_TWIN") and event in ("CORRECTION_PLAN_PENDING", "HUMAN_DECISION"):
                 if item.get("plan_id") != self.plan["plan_id"]:
                     return False
-                self.reply_plan.update(item)
+                if event == "CORRECTION_PLAN_PENDING":
+                    self.reply_plan.update(item, event=event)
+                else:
+                    self.reply_plan["decision"] = item.get("decision")
                 self._persist(sid, "incoming", wf, body)
                 return True
             if wf in ("WF3", "WF4") and event in ("FINAL_VALIDATION", "RECALCULATION_REQUEST",
@@ -341,5 +422,8 @@ def callback_app(workflows, token=""):
         if channel is not None and channel not in CHANNELS:
             return jsonify(received=False), 404
         accepted = workflows.receive(channel, request.get_json(silent=True))
-        return jsonify(received=accepted, wf=wf), 200 if accepted else 409
+        if not accepted:
+            return jsonify(received=False, wf=wf, error=workflows.status()["error"] or
+                           "Réponse incompatible avec la session ou le plan attendu"), 409
+        return jsonify(received=True, wf=wf), 200
     return app

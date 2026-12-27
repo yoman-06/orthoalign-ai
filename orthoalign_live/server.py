@@ -61,9 +61,9 @@ def load_env_file(path: Path) -> None:
 
 
 def configure_environment() -> None:
+    load_env_file(ROOT / "config" / "workflows.env")
     load_env_file(ROOT / ".env")
     load_env_file(ROOT / "config" / "banc.env")
-    load_env_file(ROOT / "config" / "workflows.env")
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -115,7 +115,7 @@ def create_app(controller: LiveController, *, ws_status: Optional[Dict[str, Any]
         try:
             if mode == "event":
                 return jsonify(controller.range6.event(_json_object(), owner))
-            if mode not in ("preset", "range6"):
+            if mode != "range6":
                 return jsonify(error="Profil inconnu"), 404
             controller.range6.select(mode, owner)
             return jsonify(mode=mode)
@@ -283,7 +283,7 @@ def build_runtime(*, logs_root: Optional[Path] = None, camera_pair: Optional[Any
     runtime = vision if vision is not None else SegmentationRuntime()
     controller = LiveController(
         cameras=cameras, vision=runtime, calibration=calibration, visual=visual,
-        logs_root=logs_root, synthetic=synthetic,
+        logs_root=logs_root, synthetic=synthetic, preload_models=False,
     )
     return controller
 

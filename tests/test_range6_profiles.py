@@ -39,6 +39,13 @@ def bench(tmp_path, monkeypatch):
         d.rail = 120
         return "FIN"
 
+    def measure(d, *_args):
+        d.tips = np.ones((2, 3))
+        d.offsets = np.zeros((2, 3))
+        return np.zeros(6)
+
+    monkeypatch.setattr(demo, "measure", measure)
+    monkeypatch.setattr("range6.app.tracking.Observer.detect", lambda eye: None)
     monkeypatch.setattr(demo, "simulate", fracture)
     monkeypatch.setattr(demo, "series", align)
     client = create_app(controller).test_client()
@@ -73,22 +80,23 @@ def test_switch_and_isolation(bench):
         assert client.post(EVENT, headers={**HEADERS, key:value}, json={"a": "beat"}).status_code >= 400
     assert post(client, "arm", d.gen, True).status_code == 409
     assert client.post("/api/action/session", json={}).status_code == 409
-    assert client.post("/api/profile/preset", headers=HEADERS).status_code == 200
-    assert client.get("/p09/status").json["alignment_profile"] == "preset"
-    assert post(client, "beat", 0).status_code == 409
+    assert client.post("/api/profile/preset", headers=HEADERS).status_code == 404
+    assert client.get("/p09/status").json["alignment_profile"] == "range6"
 
 
 def test_range_cycle_and_expiry(bench):
     c, client = bench
     d = c.range6.demo
     assert post(client, "session", d.gen).status_code == 200
-    assert client.post("/api/profile/preset", headers=HEADERS).status_code == 409
+    assert client.post("/api/profile/preset", headers=HEADERS).status_code == 404
     assert client.get("/p09/live/0").status_code == 200
     assert client.get("/p09/live/1").status_code == 200
     old_gen = d.gen
     d.beat -= 4
     assert post(client, "arm", old_gen, True).status_code == 409
     assert post(client, "beat", 0).json["gen"] != old_gen
+    assert d.busy.acquire(timeout=2)  # Automatic camera preview completes before arm.
+    d.busy.release()
     assert post(client, "arm", old_gen, True).status_code == 409
     assert post(client, "arm", d.gen).status_code == 409
     complete(client, d, "arm", "READY")
@@ -96,6 +104,10 @@ def test_range_cycle_and_expiry(bench):
     complete(client, d, "simulate", "OUT")
     assert c.workflows.plan["current_position"]
     assert c.telemetry()["commanded_transform"]
+    first_plan = c.workflows.plan["plan_id"]
+    complete(client, d, "reject", "OUT")
+    assert c.workflows.plan["plan_id"] != first_plan
+    assert "image_residual_px" in c.workflows.plan
     complete(client, d, "correct", "FIN")
     assert c.workflows.decision == "VALIDATE" and not c.workflows.active
     complete(client, d, "home", "READY")
