@@ -254,6 +254,23 @@ class Workflows:
         if not isinstance(body, dict) or body.get("success") is False or body.get("valid") is False:
             return False
         event = body.get("event_type") or body.get("event")
+        # The reduced WF1 payloads in Digital Twin Data Flow omit event_type.
+        if not event and (wf is None or wf == "WF1"):
+            if body.get("session_status") == "COMPLETED":
+                event = "SESSION_COMPLETED"
+            elif body.get("session_status") == "INITIALIZED" and body.get("start_timestamp"):
+                event = "SESSION_STARTED"
+            elif body.get("stream_id"):
+                if body.get("error_status") == "OPEN" or body.get("error_type"):
+                    event = "ACQUISITION_ERROR"
+                if body.get("acquisition_status") == "RESUMED" or body.get("error_status") == "RESOLVED":
+                    event = "ACQUISITION_RESUMED"
+                elif "quality_status" in body or "fps" in body:
+                    event = "ACQUISITION_UPDATED"
+                elif not event and body.get("acquisition_status") == "STARTED":
+                    event = "ACQUISITION_STARTED"
+            if event:
+                body = dict(body, event_type=event)
         item = body.get("plan", body)
         if not isinstance(item, dict):
             return False

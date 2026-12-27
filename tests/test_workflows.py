@@ -207,3 +207,32 @@ def test_restart_acquisition_after_operator_stop_and_firmware_fault(tmp_path):
         assert not controller.workflows.active and controller.last_error == "OA6 FAULT"
     finally:
         controller.close()
+
+
+def test_reduced_wf1_callback_payloads():
+    from orthoalign_live.workflows import Workflows, callback_app
+    wf = Workflows(urls={})
+    try:
+        wf.active = True
+        client = callback_app(wf).test_client()
+        session = dict(session_id="ORTHO-REDUCED-1", session_status="INITIALIZED",
+                       acquisition_status="NOT_STARTED", start_timestamp="2026-12-27T13:00:00Z")
+        assert client.post("/api/webhook", json=session).status_code == 200
+        base = dict(session_id=session["session_id"], stream_id="VIDEO-001")
+        payloads = [
+            dict(acquisition_status="STARTED", stream_status="ACTIVE", started_at="2026-12-27T13:00:01Z"),
+            dict(stream_status="ACTIVE", frames_received=30, fps=30, quality_status="VALID"),
+            dict(stream_status="ERROR", error_type="STREAM_INTERRUPTED", error_status="OPEN",
+                 error_message="Interrupted", error_timestamp="2026-12-27T13:00:03Z"),
+            dict(stream_status="ACTIVE", acquisition_status="RESUMED", frames_received=60,
+                 error_status="RESOLVED", resumed_at="2026-12-27T13:00:04Z"),
+        ]
+        for payload in payloads:
+            assert client.post("/api/webhook", json={**base, **payload}).status_code == 200
+        assert wf.acquisition["TOP"]["event_type"] == "ACQUISITION_RESUMED"
+        assert client.post("/api/webhook", json={**session, "session_id": "STALE"}).status_code == 409
+        wf.active = False
+        assert client.post("/api/webhook", json={**base, "session_status": "COMPLETED",
+                                               "completion_status": "SUCCESS"}).status_code == 200
+    finally:
+        wf.close()
