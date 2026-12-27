@@ -177,13 +177,13 @@ def test_session_jsonl_isolated_and_persistent(tmp_path, monkeypatch):
         wf.finish("CANCELLED")
         wf.outbox.join()
         wf.close()
-        path = tmp_path / "sessions" / f"{sid}.jsonl"
+        path = tmp_path / "sessions" / f"{wf.session_id}.jsonl"
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         assert rows[0]["payload"]["session_id"] == sid
         assert rows and all(row["payload"].get("session_id", sid) == sid for row in rows)
         assert any(row["direction"] == "incoming" and
                    row["payload"]["session_status"] == "INITIALIZED" for row in rows)
-    assert {p.name for p in (tmp_path / "sessions").glob("*.jsonl")} == {"HAFSA-001.jsonl", "HAFSA-002.jsonl"}
+    assert len(list((tmp_path / "sessions").glob("LOCAL-*.jsonl"))) == 2
 
 
 def test_restart_acquisition_after_operator_stop_and_firmware_fault(tmp_path):
@@ -236,3 +236,32 @@ def test_reduced_wf1_callback_payloads():
                                                "completion_status": "SUCCESS"}).status_code == 200
     finally:
         wf.close()
+
+
+def test_reused_remote_id_maps_to_unique_local_sessions(flow):
+    from orthoalign_live.workflows import stamp
+    wf, sent = flow
+    local_ids = []
+    old_plan = None
+    for _ in range(2):
+        wf.start()
+        payload = dict(event_type="SESSION_STARTED", session_id="SAME-WF1-ID",
+                       session_status="INITIALIZED", start_timestamp=stamp())
+        assert wf.receive("WF1", payload)
+        local_ids.append(wf.session_id)
+        assert wf.receive("WF1", payload)
+        assert wf.session_id == local_ids[-1]
+        assert wf.session["session_id"] == local_ids[-1]
+        wf.propose([0] * 6, [1] * 6)
+        if old_plan:
+            assert not wf.receive("WF2", dict(event="CORRECTION_PLAN_PENDING",
+                                             session_id="SAME-WF1-ID", plan_id=old_plan))
+        old_plan = wf.plan["plan_id"]
+        assert wf.receive("WF2", dict(event="CORRECTION_PLAN_PENDING",
+                                     session_id="SAME-WF1-ID", plan_id=old_plan))
+        assert wf.reply_plan["session_id"] == local_ids[-1]
+        wf.finish("CANCELLED")
+        wf.outbox.join()
+    assert len(set(local_ids)) == 2
+    assert all(payload["session_id"] == "SAME-WF1-ID"
+               for _, payload in sent if "session_id" in payload)

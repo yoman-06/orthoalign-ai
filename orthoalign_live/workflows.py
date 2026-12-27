@@ -59,7 +59,8 @@ class Workflows:
         self.outbox = queue.Queue()
         self.active = False
         self.session_id = ""
-        self.seen = set()
+        self.workflow_session_id = ""
+        self.session_requested_at = ""
         self.plan = None
         self.error = ""
         self.session = {}
@@ -120,12 +121,12 @@ class Workflows:
                         v.get("stream_id") == body["stream_id"])]
                 self.pending.append((wf, body))
                 return
-            body["session_id"] = self.session_id
-        session_id = str(body.get("session_id") or self.session_id)
+            body["session_id"] = self.workflow_session_id or self.session_id
+        session_id = self.session_id
         if session_id:
             self._persist(session_id, "outgoing", wf, body)
         if body.get("event_type") == "ACQUISITION_UPDATED":
-            key = (self.session_id, body["stream_id"])
+            key = (body["session_id"], body["stream_id"])
             if key in self.queued_updates:
                 return
             self.queued_updates.add(key)
@@ -147,8 +148,11 @@ class Workflows:
             self.session, self.acquisition, self.validation, self.reply_plan = {}, {}, {}, {}
             self.plan = None
             self.streams = {}
-            self.session_id = "" if self.urls.get("WF1") else "LOCAL-" + uuid.uuid4().hex[:12]
-            self._send("WF1", event_type="SESSION_STARTED", source="digital_twin", device_id="ESP32-001")
+            self.session_id = "" if self.urls.get("WF1") else "LOCAL-" + uuid.uuid4().hex
+            self.workflow_session_id = ""
+            self.session_requested_at = stamp()
+            self._send("WF1", event_type="SESSION_STARTED", source="digital_twin",
+                       device_id="ESP32-001", timestamp=self.session_requested_at)
 
     def observe(self, cameras):
         with self.lock:
@@ -288,25 +292,37 @@ class Workflows:
                 else:
                     wf = "WF1"
             if wf == "WF1" and event == "SESSION_STARTED":
-                if sid == self.session_id and self.session:
-                    return True
-                if sid in self.seen:
-                    self.error = f"WF1 · session_id déjà utilisé ({sid}). WF1 doit générer un identifiant unique pour chaque session."
-                    return False
+                if sid == self.workflow_session_id and self.session:
+                    return body.get("start_timestamp") == self.session.get("start_timestamp")
                 if self.session_id or not (self.active or self.pending):
                     return False
                 if not body.get("session_status") or body.get("validation_status", "VALID") != "VALID":
                     return False
-                self.session_id = sid
-                self.seen.add(sid)
-                self.session = body.copy()
-                self._persist(sid, "incoming", wf, body)
+                started = body.get("start_timestamp")
+                if started and self.session_requested_at:
+                    try:
+                        received_at = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                        requested_at = datetime.fromisoformat(self.session_requested_at.replace("Z", "+00:00"))
+                        if received_at.timestamp() < requested_at.timestamp() - 1:
+                            return False
+                    except (ValueError, TypeError, AttributeError):
+                        return False
+                self.workflow_session_id = sid
+                self.session_id = "LOCAL-" + uuid.uuid4().hex
+                self.session = dict(body, session_id=self.session_id)
+                self.error = ""
+                self._persist(self.session_id, "incoming", wf, body)
                 for channel, payload in self.pending:
                     self._send(channel, **payload)
                 self.pending.clear()
                 return True
-            if sid != self.session_id:
+            if sid != (self.workflow_session_id or self.session_id):
                 return False
+            body = copy.deepcopy(body)
+            body["session_id"] = self.session_id
+            item = body.get("plan", body)
+            item["session_id"] = self.session_id
+            sid = self.session_id
             if wf == "WF1":
                 if event == "SESSION_COMPLETED" or body.get("session_status") == "COMPLETED":
                     if self.active:
